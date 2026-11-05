@@ -889,6 +889,7 @@ export interface DiscoverCard {
   original_title?: string | null;
   author?: string | null;
   kind: 'original' | 'translation' | 'readalong';
+  voice?: { kind: 'human' | 'ai' | 'dramatized'; label: string } | null;
   lang: string;
   size?: number | null;
   url: string;

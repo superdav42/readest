@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Added 2026-10-31, modified 2026-11-03, 2026-11-14 for the Gutenberg AI fork of Readest; see
-// MODIFICATIONS.md.
+// Added 2026-10-31, modified 2026-11-03, 2026-11-14, 2027-01-01 for the Gutenberg AI fork of
+// Readest; see MODIFICATIONS.md.
 //
 // Discover: the first screen of a shared-library deployment (Librebooks). Rows of covers in
 // the reader's language — continue reading, translations they asked for, books related to the
@@ -220,30 +220,44 @@ const Card: React.FC<{
   onOpen: (card: DiscoverCard) => void;
 }> = ({ card, contentLang, onOpen }) => {
   const _ = useTranslation();
+  // The catalog names the default voice of a read-along; a human one is a person's recording.
+  const humanRead = card.voice?.kind === 'human';
   return (
     <button
       type='button'
       className='group flex w-[7.25rem] shrink-0 flex-col gap-1.5 text-left sm:w-32'
       onClick={() => onOpen(card)}
-      aria-label={card.author ? `${card.title}, ${card.author}` : card.title}
+      aria-label={[card.title, card.author, humanRead && _('Human-read')]
+        .filter(Boolean)
+        .join(', ')}
     >
       <Cover src={card.cover}>
-        <div className='absolute bottom-1 left-1 flex gap-1'>
+        {/* One line of badges, kept inside the cover: the row wraps and shows its first line
+            only, so a badge that does not fit drops out whole instead of being cut at the
+            cover's edge. */}
+        <div className='absolute inset-x-1 bottom-1 flex h-5 flex-wrap gap-x-1 overflow-hidden'>
           {card.kind === 'readalong' && (
             <span
-              className='bg-base-100/90 text-base-content flex h-5 w-5 items-center justify-center rounded-full'
-              title={_('Read-along')}
+              className='bg-base-100/90 text-base-content flex h-5 w-5 shrink-0 items-center justify-center rounded-full'
+              title={humanRead ? _('Human-read') : _('Read-along')}
             >
               <PiHeadphones className='h-3.5 w-3.5' />
             </span>
           )}
           {card.lang !== contentLang && (
             <span
-              className='bg-base-100/90 text-base-content rounded px-1 text-[10px] font-semibold uppercase leading-5'
+              className='bg-base-100/90 text-base-content shrink-0 rounded px-1 text-[10px] font-semibold uppercase leading-5'
               title={_('Not yet translated')}
               aria-label={`${_('Language')}: ${card.lang.toUpperCase()}`}
             >
               {card.lang}
+            </span>
+          )}
+          {/* Last, because it is the one that may not fit: the label is up to 25 letters in
+              some languages and a phone cover is 116px wide. */}
+          {humanRead && (
+            <span className='eink-bordered bg-base-100/90 text-base-content max-w-full truncate rounded px-1 text-[10px] font-semibold leading-5'>
+              {_('Human-read')}
             </span>
           )}
         </div>
