@@ -1126,6 +1126,12 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
             !!ttsController.activeLibraryVoice && !ttsController.activeLibraryVoice.complete;
           const activeVoice = ttsController.activeLibraryVoice;
           humanVoiceGap = !!activeVoice && activeVoice.complete && activeVoice.info.kind !== 'ai';
+          console.warn('[tts] narration not reached', {
+            section: ttsFromIndex,
+            voice: activeVoice?.info.key ?? null,
+            kind: activeVoice?.info.kind ?? null,
+            complete: activeVoice?.complete ?? null,
+          });
           throw new NarrationNotReachedError();
         }
         const speechSection = view.renderer.getContents().find((x) => x.index === ttsFromIndex);
