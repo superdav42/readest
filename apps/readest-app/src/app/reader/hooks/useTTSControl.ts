@@ -1002,6 +1002,9 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       }
 
       let libraryVoiceBuilding = false;
+      // A finished human recording (LibriVox, dramatized) that has no clips here: it is the
+      // listener's chosen voice, so a gap in it must never order AI narration.
+      let humanVoiceGap = false;
       try {
         // Gesture-path audio unlocks, BEFORE any network/plugin await: WebKit
         // rejects AudioContext.resume() outside the user-gesture window, and
@@ -1121,6 +1124,8 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
           // A library voice built track by track has not reached here: it is made, not requested.
           libraryVoiceBuilding =
             !!ttsController.activeLibraryVoice && !ttsController.activeLibraryVoice.complete;
+          const activeVoice = ttsController.activeLibraryVoice;
+          humanVoiceGap = !!activeVoice && activeVoice.complete && activeVoice.info.kind !== 'ai';
           throw new NarrationNotReachedError();
         }
         const speechSection = view.renderer.getContents().find((x) => x.index === ttsFromIndex);
@@ -1191,6 +1196,14 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
             bookKey,
             fromSection: getProgress(bookKey)?.index ?? 0,
             mode: 'jump',
+          });
+          return;
+        }
+        if (notReached && humanVoiceGap) {
+          eventDispatcher.dispatch('toast', {
+            message: _('This recording does not cover this chapter.'),
+            type: 'info',
+            timeout: 5000,
           });
           return;
         }
