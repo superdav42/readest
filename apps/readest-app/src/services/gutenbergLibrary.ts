@@ -311,7 +311,13 @@ export const fetchListenOptions = async (workId: number, lang: string): Promise<
       title: '',
       text: null,
       recordings: [],
-      ai: { available: false, status: 'none', key: '', label: '', sample_url: null },
+      ai: {
+        available: false,
+        status: 'none',
+        key: '',
+        label: '',
+        sample_url: null,
+      },
     };
   }
 };
@@ -350,7 +356,12 @@ export const requestVoice = async (
     return await api<VoiceRequest>('/request_voice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_work: workId, p_lang: lang, p_track: track, p_ahead: ahead }),
+      body: JSON.stringify({
+        p_work: workId,
+        p_lang: lang,
+        p_track: track,
+        p_ahead: ahead,
+      }),
     });
   } catch (error) {
     // The catalog cannot be reached: a voice saved on this device (voiceOffline) is ready.
@@ -712,6 +723,39 @@ export const fetchRelatedBooks = (workId: number, lang = getContentLanguage(), l
     `/catalog_related?p_work_id=${workId}&p_lang=${encodeURIComponent(lang)}&p_limit=${limit}`,
   );
 
+/** Everything the book page shows besides listening (`catalog_book`, migration 0440). */
+export interface BookPageData {
+  card: DiscoverCard;
+  summary?: string | null;
+  shelves: string[];
+  subjects: string[];
+  /** 0–5 from Open Library; absent when the work has no ratings. */
+  rating?: number | null;
+  rating_count?: number | null;
+  first_year?: number | null;
+  source_lang: string;
+  downloads: number;
+  /** Every language the app offers: each book counts as available in each. */
+  languages: string[];
+  /** Languages with a published translation. */
+  translated: string[];
+  narrated: boolean;
+  goodreads_url?: string | null;
+  openlibrary_url?: string | null;
+  by_author: DiscoverCard[];
+}
+
+/** The book page's data, or null when the catalog is not the Supabase one or lacks the RPC. */
+export const fetchBookPage = (
+  workId: number,
+  lang = getContentLanguage(),
+): Promise<BookPageData | null> => {
+  if (!rpcBase()) return Promise.resolve(null);
+  return api<BookPageData | null>(
+    `/catalog_book?p_work_id=${workId}&p_lang=${encodeURIComponent(lang)}`,
+  ).catch(() => null);
+};
+
 /** The library's copy of a Discover card (same work in the same language), if imported. */
 /**
  * The library's copy of an edition: by exact content hash when given (narration editions of
@@ -825,7 +869,9 @@ export const forgetRequestedBook = (
 
 /** Remember a narration request (made from the reader) so Discover can show its progress. */
 export const rememberNarrationRequest = (
-  book: Pick<RequestedBook, 'work_id' | 'lang' | 'title' | 'cover'> & { url: string },
+  book: Pick<RequestedBook, 'work_id' | 'lang' | 'title' | 'cover'> & {
+    url: string;
+  },
 ) => {
   const others = getRequestedBooks().filter(
     (b) => !(b.work_id === book.work_id && b.lang === book.lang && b.kind === 'readalong'),
@@ -896,7 +942,11 @@ export const getTranslationWait = (work: LibraryWork, lang: string): Translation
     };
   }
   if (job?.status === 'queued' || job?.status === 'blocked') {
-    return { kind: 'queued', position: job.position ?? 1, etaSeconds: job.estimate?.eta_seconds };
+    return {
+      kind: 'queued',
+      position: job.position ?? 1,
+      etaSeconds: job.estimate?.eta_seconds,
+    };
   }
   return { kind: 'preparing', percent: job?.estimate?.percent };
 };
