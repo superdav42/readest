@@ -57,7 +57,7 @@ const BookHero = ({
   const meta = [languageName, data?.first_year ? String(data.first_year) : ''].filter(Boolean);
 
   return (
-    <header className='relative isolate overflow-hidden'>
+    <header className='relative isolate shrink-0 overflow-hidden'>
       {cover && (
         <div aria-hidden className='absolute inset-0 -z-10'>
           <CoverPicture

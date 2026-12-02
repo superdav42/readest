@@ -258,7 +258,7 @@ const BookRoute = () => {
               : undefined
           }
         />
-        <div className='mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 pb-8 pt-2'>
+        <div className='mx-auto flex w-full max-w-2xl shrink-0 flex-col gap-6 px-4 pb-8 pt-2'>
           {untranslated && (
             <p className='text-base-content/75 text-center text-sm' data-testid='untranslated'>
               {_(
