@@ -68,6 +68,9 @@ const BookRoute = () => {
   const [work, setWork] = useState<LibraryWork | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [data, setData] = useState<BookPageData | null>(null);
+  // fetchBookPage always settles (null without the RPC): Read now waits for it, so it knows
+  // whether the book is translated and must ask for the translation.
+  const [dataLoaded, setDataLoaded] = useState(false);
   const [related, setRelated] = useState<DiscoverCard[]>([]);
   const [languages, setLanguages] = useState<LibraryLanguage[]>([]);
   const listenRef = useRef<HTMLDivElement>(null);
@@ -85,13 +88,21 @@ const BookRoute = () => {
     if (!validWork) return;
     let cancelled = false;
     setOptions(null);
+    // A related book changes only the query: drop the previous book's work so Read now never
+    // opens it.
+    setWork(null);
     void fetchListenOptions(workId, lang).then((result) => !cancelled && setOptions(result));
     fetchWork(workId, lang)
       .then((result) => !cancelled && setWork(result))
       .catch(() => undefined);
     setData(null);
+    setDataLoaded(false);
     setRelated([]);
-    void fetchBookPage(workId, lang).then((result) => !cancelled && setData(result));
+    void fetchBookPage(workId, lang).then((result) => {
+      if (cancelled) return;
+      setData(result);
+      setDataLoaded(true);
+    });
     fetchRelatedBooks(workId, lang, 12)
       .then((cards) => !cancelled && setRelated(cards ?? []))
       .catch(() => undefined);
@@ -235,7 +246,7 @@ const BookRoute = () => {
           originalTitle={work?.original_title}
           data={data}
           languageName={languageName(data?.card.lang ?? lang)}
-          readDisabled={!!opening || !libraryLoaded}
+          readDisabled={!!opening || !libraryLoaded || !dataLoaded}
           onRead={readNow}
           onListen={
             rows.length > 0

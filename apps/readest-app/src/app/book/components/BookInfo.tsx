@@ -118,7 +118,7 @@ export const BookRow = ({ title, cards, onOpen }: BookRowProps) => {
           <li key={card.work_id} className='w-28 shrink-0'>
             <button
               type='button'
-              className='flex w-full flex-col gap-1.5 text-left'
+              className='flex w-full flex-col gap-1.5 text-start'
               onClick={() => onOpen(card)}
               aria-label={card.author ? `${card.title}, ${card.author}` : card.title}
             >

@@ -93,7 +93,7 @@ const BookHero = ({
             {!!data.rating_count && (
               <span className='text-base-content/75'>
                 {_('{{count}} ratings', {
-                  count: data.rating_count.toLocaleString(),
+                  count: data.rating_count,
                 })}
               </span>
             )}
@@ -104,7 +104,7 @@ const BookHero = ({
             {chips.map((chip) => (
               <li
                 key={chip}
-                className='border-base-content/20 text-base-content/90 rounded-full border px-3 py-1 text-xs'
+                className='eink-bordered border-base-content/20 text-base-content/90 rounded-full border px-3 py-1 text-xs'
               >
                 {chip}
               </li>
