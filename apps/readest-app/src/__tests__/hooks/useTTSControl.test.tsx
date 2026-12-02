@@ -150,6 +150,20 @@ vi.mock('@/hooks/useTranslation', () => ({
   useTranslation: () => (s: string) => s,
 }));
 
+// The request calls reach the network; the not-reached tests assert on them.
+const library = vi.hoisted(() => ({
+  requestEdition: vi.fn(),
+  requestVoice: vi.fn(),
+  rememberNarrationRequest: vi.fn(),
+}));
+vi.mock('@/services/gutenbergLibrary', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/gutenbergLibrary')>()),
+  fetchWorkVoices: vi.fn().mockResolvedValue(null),
+  requestEdition: library.requestEdition,
+  requestVoice: library.requestVoice,
+  rememberNarrationRequest: library.rememberNarrationRequest,
+}));
+
 // Track TTSController instantiations — this is the assertion target.
 const ttsControllerInstances: unknown[] = [];
 // Gate init() calls so that handleTTSSpeak stays suspended inside an `await`.
@@ -214,6 +228,7 @@ vi.mock('@/services/tts', () => ({
       state: 'idle',
       // useFinishedCleanup listens on the same events; no library voice is playing here.
       activeLibraryVoice: null,
+      setLibraryVoices: vi.fn(),
       libraryPlayedShare: vi.fn().mockReturnValue(null),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
@@ -323,6 +338,9 @@ import { useTTSControl } from '@/app/reader/hooks/useTTSControl';
 import { TTSController } from '@/services/tts';
 import { ttsMediaBridge } from '@/services/tts/ttsMediaBridge';
 import { eventDispatcher } from '@/utils/event';
+import { VOICE_WAIT_EVENT } from '@/app/reader/hooks/useVoiceOnDemand';
+import { NARRATION_WANTED_KEY } from '@/app/reader/components/NarrationBanner';
+import { VOICE_WANTED_KEY } from '@/app/reader/components/VoiceBanner';
 import { pageBreakFraction } from '@/utils/ttsPageFollow';
 import { useReaderStore } from '@/store/readerStore';
 
@@ -517,6 +535,114 @@ describe('useTTSControl a start that fails', () => {
       await started;
     });
     expect(onRequestHidePanel).toHaveBeenCalled();
+  });
+});
+
+// Speak in a chapter the active voice has no clips for. A finished human recording
+// (LibriVox, dramatized) is the listener's choice: a gap in it says so and requests
+// nothing. An AI voice is a snapshot of a growing edition, so it asks for narration
+// from here, and a voice still being built waits for its next track.
+describe('useTTSControl narration not reached', () => {
+  const metadata = { identifier: 'urn:gutenberg-ai:86', language: 'en' };
+
+  beforeEach(() => {
+    ttsControllerInstances.length = 0;
+    pendingInitResolvers.length = 0;
+    narrationState.active = false;
+    sessionStorage.clear();
+    library.requestEdition.mockReset().mockResolvedValue({ status: 'queued' });
+    library.requestVoice.mockReset().mockResolvedValue({ status: 'unavailable' });
+    library.rememberNarrationRequest.mockReset();
+    (mockView.book as Record<string, unknown>)['metadata'] = metadata;
+  });
+
+  afterEach(() => {
+    delete (mockView.book as Record<string, unknown>)['metadata'];
+    vi.restoreAllMocks();
+    cleanup();
+  });
+
+  const speakWithoutClips = async (voice: { kind: string; complete: boolean }) => {
+    const dispatched = vi.spyOn(eventDispatcher, 'dispatch');
+    render(<Harness />);
+    await act(async () => {
+      const started = eventDispatcher.dispatch('tts-speak', { bookKey: 'book-1' });
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      const controller = ttsControllerInstances[0] as Record<string, unknown> & {
+        initViewTTS: ReturnType<typeof vi.fn>;
+      };
+      controller.initViewTTS.mockImplementationOnce(async () => {
+        controller['narrationActive'] = true;
+        controller['activeLibraryVoice'] = {
+          complete: voice.complete,
+          info: { key: `${voice.kind}-voice`, kind: voice.kind },
+        };
+        return false;
+      });
+      while (pendingInitResolvers.length > 0) pendingInitResolvers.shift()!();
+      await started;
+    });
+    return dispatched;
+  };
+
+  const sent = (dispatched: { mock: { calls: unknown[][] } }, event: string) =>
+    dispatched.mock.calls.filter((call) => call[0] === event);
+
+  it.each([
+    'human',
+    'dramatized',
+  ])('a finished %s recording says it has no clips here and requests nothing', async (kind) => {
+    const dispatched = await speakWithoutClips({ kind, complete: true });
+
+    expect(sent(dispatched, 'toast')).toEqual([
+      [
+        'toast',
+        expect.objectContaining({
+          message: 'This recording does not cover this chapter.',
+          type: 'info',
+        }),
+      ],
+    ]);
+    expect(library.requestEdition).not.toHaveBeenCalled();
+    expect(library.requestVoice).not.toHaveBeenCalled();
+    expect(library.rememberNarrationRequest).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(NARRATION_WANTED_KEY)).toBeNull();
+    expect(sessionStorage.getItem(VOICE_WANTED_KEY)).toBeNull();
+    expect(sent(dispatched, VOICE_WAIT_EVENT)).toHaveLength(0);
+  });
+
+  it('an AI voice asks for narration from this chapter (unchanged)', async () => {
+    mockProgress = { ...mockProgress, index: 3 };
+    const dispatched = await speakWithoutClips({ kind: 'ai', complete: true });
+    mockProgress = { ...mockProgress, index: 0 };
+
+    expect(library.requestEdition).toHaveBeenCalledWith(86, 'en', 'readalong', 3);
+    expect(JSON.parse(sessionStorage.getItem(NARRATION_WANTED_KEY)!)).toMatchObject({
+      workId: 86,
+      lang: 'en',
+      atSection: 3,
+    });
+    expect(library.rememberNarrationRequest).toHaveBeenCalled();
+    expect(sent(dispatched, 'toast')).toEqual([
+      [
+        'toast',
+        expect.objectContaining({
+          message: "Narration hasn't reached this chapter yet. It will start here shortly.",
+        }),
+      ],
+    ]);
+  });
+
+  it('a human voice still being built waits for its next track (unchanged)', async () => {
+    const dispatched = await speakWithoutClips({ kind: 'human', complete: false });
+
+    expect(sent(dispatched, VOICE_WAIT_EVENT)).toEqual([
+      [VOICE_WAIT_EVENT, expect.objectContaining({ bookKey: 'book-1', mode: 'jump' })],
+    ]);
+    expect(library.requestEdition).not.toHaveBeenCalled();
+    expect(library.requestVoice).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(NARRATION_WANTED_KEY)).toBeNull();
+    expect(sent(dispatched, 'toast')).toHaveLength(0);
   });
 });
 
