@@ -187,7 +187,7 @@ const Cover: React.FC<{
 };
 
 /** The library's covers also exist as WebP (`covers/<hash>.webp`, usually much smaller). */
-const LIBRARY_COVER_JPEG = /\/covers\/[0-9a-f]{32}\.jpg$/;
+const LIBRARY_COVER_JPEG = /\/(covers\/[0-9a-f]{32}|art\/\d+-[0-9a-f]{8})\.jpg$/;
 
 /**
  * A library cover as WebP, falling back to the JPEG once if the WebP is missing (a cover
