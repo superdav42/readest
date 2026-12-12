@@ -285,7 +285,12 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   }, [bookKey, getProgress, getView]);
 
   const switchTo = useCallback(
-    async (latest: LibraryWork, autoplay: boolean) => {
+    async (
+      latest: LibraryWork,
+      autoplay: boolean,
+      /** Where to land; the reader's own place unless playback ran out of narration. */
+      landAt?: { index: number; anchor?: string },
+    ) => {
       if (!appService || !latest.best || workId === null || switching) return;
       const hash = latest.best.hash;
       if (!hash || switchedTo.current === hash) return;
@@ -299,7 +304,7 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
           url: latest.best.url,
           hash,
         });
-        const place = currentPlace();
+        const place = landAt ?? currentPlace();
         sessionStorage.setItem(
           LANDING_KEY,
           JSON.stringify({
@@ -371,7 +376,13 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
         !!view?.book &&
         narrated &&
         findNarratedSection(view.book, index + 1, 1) === -1;
-      if (ranOut) await switchTo(latest, true);
+      // Carry on with the chapter after the one that just finished. Landing at the reader's
+      // own place instead put it back at the first narrated sentence of the chapter it had
+      // just heard, so the listener got that chapter again rather than the next one. A
+      // listener who heard the last chapter has finished the book: nothing to continue.
+      if (ranOut && index + 1 < (view?.book.sections?.length ?? 0)) {
+        await switchTo(latest, true, { index: index + 1 });
+      }
     };
     void poll();
     timer = setInterval(
