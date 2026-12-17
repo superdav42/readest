@@ -563,15 +563,92 @@ export const getLibraryBrowsePath = (): string | null => {
   return url ? `/opds/?url=${encodeURIComponent(withContentLanguage(url))}` : null;
 };
 
-/** App route that searches the operator's catalog for `query`, or null. */
-export const getLibrarySearchPath = (query: string, lang = getContentLanguage()): string | null => {
+/** OPDS search feed of the operator's catalog for `query`, or null. */
+const getLibrarySearchFeed = (query: string, lang = getContentLanguage()): string | null => {
   const base = getCatalogBase();
   const q = query.trim();
   if (!base || !q) return null;
-  const feed = isRpcCatalog(base)
+  return isRpcCatalog(base)
     ? `${base}/opds?path=search&lang=${encodeURIComponent(lang)}&query=${encodeURIComponent(q)}`
     : `${base}/opds/search/${encodeURIComponent(lang)}?query=${encodeURIComponent(q)}`;
-  return `/opds/?url=${encodeURIComponent(feed)}`;
+};
+
+/** App route that searches the operator's catalog for `query`, or null. */
+export const getLibrarySearchPath = (query: string, lang = getContentLanguage()): string | null => {
+  const feed = getLibrarySearchFeed(query, lang);
+  return feed ? `/opds/?url=${encodeURIComponent(feed)}` : null;
+};
+
+/** A book found in the online catalog (one per work, in the edition the catalog shows). */
+export interface CatalogSearchHit {
+  work_id: number;
+  title: string;
+  author?: string | null;
+  /** Language of the edition shown: differs from the reader's when not yet translated. */
+  lang: string;
+  cover: string;
+}
+
+export interface CatalogSearchResult {
+  hits: CatalogSearchHit[];
+  /** Matches in the whole catalog (the feed returns the first page only). */
+  total: number;
+}
+
+interface OpdsSearchFeed {
+  metadata?: { numberOfItems?: number };
+  publications?: {
+    metadata?: {
+      identifier?: string;
+      title?: string;
+      language?: string;
+      author?: { name?: string }[] | { name?: string };
+    };
+    images?: { href?: string }[];
+  }[];
+}
+
+const catalogSearchCache = new Map<string, Promise<CatalogSearchResult>>();
+
+/**
+ * Search the online catalog (the OPDS search feed the "all books" view uses) for `query`.
+ * Cached per query and language for the session; a failed search is retried next time.
+ */
+export const searchCatalog = (
+  query: string,
+  lang = getContentLanguage(),
+): Promise<CatalogSearchResult> => {
+  const feed = getLibrarySearchFeed(query, lang);
+  if (!feed) return Promise.resolve({ hits: [], total: 0 });
+  const cached = catalogSearchCache.get(feed);
+  if (cached) return cached;
+  const promise = (async () => {
+    // No Accept header: PostgREST answers 406 to `application/opds+json`.
+    const res = await fetch(feed);
+    if (!res.ok) throw new Error(`library_search_${res.status}`);
+    const data = (await res.json()) as OpdsSearchFeed;
+    const hits: CatalogSearchHit[] = [];
+    const seen = new Set<number>();
+    for (const pub of data.publications ?? []) {
+      const meta = pub.metadata;
+      const workId = parseWorkId(meta?.identifier);
+      const cover = pub.images?.[0]?.href;
+      if (workId === null || seen.has(workId) || !meta?.title || !cover) continue;
+      seen.add(workId);
+      const author = Array.isArray(meta.author) ? meta.author[0]?.name : meta.author?.name;
+      hits.push({
+        work_id: workId,
+        title: meta.title,
+        author: author ?? null,
+        lang: meta.language || lang,
+        cover,
+      });
+    }
+    return { hits, total: data.metadata?.numberOfItems ?? hits.length };
+  })();
+  catalogSearchCache.set(feed, promise);
+  promise.catch(() => catalogSearchCache.delete(feed));
+  return promise;
 };
 
 /** Announce a language change to pages that show library content. */

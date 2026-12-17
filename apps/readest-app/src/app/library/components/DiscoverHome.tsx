@@ -193,7 +193,7 @@ const LIBRARY_COVER_JPEG = /\/(covers\/[0-9a-f]{32}|art\/\d+-[0-9a-f]{8})\.jpg$/
  * A library cover as WebP, falling back to the JPEG once if the WebP is missing (a cover
  * published by a worker that doesn't make WebP yet). Other images are shown as given.
  */
-const CoverImg: React.FC<{
+export const CoverImg: React.FC<{
   src: string;
   className: string;
   loading?: 'lazy' | 'eager';
