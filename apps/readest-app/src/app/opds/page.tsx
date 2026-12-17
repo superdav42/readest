@@ -24,6 +24,7 @@ import { useLibrary } from '@/hooks/useLibrary';
 import { eventDispatcher } from '@/utils/event';
 import {
   CONTENT_LANGUAGE_EVENT,
+  bookPageHref,
   isLibraryUrl,
   withContentLanguage,
 } from '@/services/gutenbergLibrary';
@@ -1039,6 +1040,28 @@ export default function BrowserPage() {
     [],
   );
 
+  // Library-catalog entries open the same book page as Discover; entries without a work id
+  // (third-party catalogs) keep the publication detail view.
+  const handleFeedPublicationSelect = useCallback(
+    (groupIndex: number, itemIndex: number) => {
+      const feed = state.feed;
+      const pub =
+        groupIndex >= 0
+          ? feed?.groups?.[groupIndex]?.publications?.[itemIndex]
+          : feed?.publications?.[itemIndex];
+      const href =
+        state.currentURL && isLibraryUrl(state.currentURL)
+          ? bookPageHref(pub?.metadata?.identifier, pub?.metadata?.language)
+          : null;
+      if (href) {
+        router.push(href);
+        return;
+      }
+      handlePublicationSelect(groupIndex, itemIndex);
+    },
+    [state.feed, state.currentURL, router, handlePublicationSelect],
+  );
+
   // Mount-time restore: when /opds remounts with `?pub=<gi>:<ii>` in the
   // URL (typically because the user pressed Android Back inside the Reader
   // they had launched from a publication detail), wait for the feed to
@@ -1249,7 +1272,7 @@ export default function BrowserPage() {
             feed={state.feed}
             baseURL={state.baseURL}
             onNavigate={handleNavigate}
-            onPublicationSelect={handlePublicationSelect}
+            onPublicationSelect={handleFeedPublicationSelect}
             resolveURL={resolveURL}
             onGenerateCachedImageUrl={handleGenerateCachedImageUrl}
             isOPDSCatalog={isOPDSCatalog}
