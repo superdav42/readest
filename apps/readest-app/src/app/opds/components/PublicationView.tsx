@@ -1,4 +1,4 @@
-// Modified 2026-10-25 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
+// Modified 2026-12-17 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 'use client';
 
 import clsx from 'clsx';
@@ -12,7 +12,12 @@ import { audioMimeType, pickAudioLinks } from '@/services/opds/audiobook';
 import { isAudioLink } from '@/services/opds/formats';
 import type { OpdsAudioTrackLink } from '@/services/opds/audiobook';
 import { getOPDSCoverHref } from '@/services/opds/cover';
-import { REQUEST_REL } from '@/services/gutenbergLibrary';
+import {
+  REQUEST_REL,
+  rememberNarrationRequest,
+  requestEdition,
+  requestTranslation,
+} from '@/services/gutenbergLibrary';
 import {
   classifyAcquisitionLink,
   getFormatName,
@@ -29,6 +34,15 @@ import { groupByArray, getOPDSNavLink, formatContributorName } from '../utils/op
 import { getOPDSDescriptionHtml } from '../utils/opdsContent';
 import Dropdown from '@/components/Dropdown';
 import MenuItem from '@/components/MenuItem';
+
+/** A "request translation/narration" link of our library (REQUEST_REL), with its edition. */
+interface LibraryRequest {
+  href: string;
+  title: string;
+  workId: number;
+  lang: string;
+  kind: 'translation' | 'readalong';
+}
 
 interface PublicationViewProps {
   publication: OPDSPublication;
@@ -98,28 +112,23 @@ export function PublicationView({
   );
 
   // Our library offers "request translation/narration" actions for editions
-  // that do not exist yet; the pipeline produces them on demand.
-  const requestLinks = useMemo(
-    () => (linksByRel.get(REQUEST_REL) || []).filter((link) => !!link.href),
+  // that do not exist yet; the pipeline produces them on demand. The link's
+  // properties name the edition: the href is the bare `request_edition` RPC,
+  // which needs its arguments in a JSON body (a bodiless POST always failed).
+  const requestLinks = useMemo<LibraryRequest[]>(
+    () =>
+      (linksByRel.get(REQUEST_REL) || []).flatMap((link) => {
+        const props = (link as { properties?: Record<string, unknown> }).properties ?? {};
+        const workId = Number(props['work_id']);
+        const lang = typeof props['lang'] === 'string' ? props['lang'] : '';
+        const kind = props['kind'];
+        if (!link.href || !Number.isInteger(workId) || !lang) return [];
+        if (kind !== 'translation' && kind !== 'readalong') return [];
+        return [{ href: link.href, title: link.title || '', workId, lang, kind }];
+      }),
     [linksByRel],
   );
   const [requested, setRequested] = useState<Set<string>>(new Set());
-  const handleRequest = async (href: string) => {
-    try {
-      const res = await fetch(href, { method: 'POST' });
-      if (!res.ok) throw new Error(String(res.status));
-      setRequested((prev) => new Set(prev).add(href));
-      eventDispatcher.dispatch('toast', {
-        message: _('Requested. It will appear in the library when it is ready.'),
-        type: 'info',
-      });
-    } catch {
-      eventDispatcher.dispatch('toast', {
-        message: _('Request failed, please try again.'),
-        type: 'error',
-      });
-    }
-  };
 
   // Same pick the download path stores as the book cover, so the detail view
   // never previews artwork the library won't end up showing (issue #5270).
@@ -161,7 +170,10 @@ export function PublicationView({
   const acquisitionLinks = useMemo(
     () =>
       allAcquisitionLinks
-        .map(({ rel, links }) => ({ rel, links: links.filter((link) => !isAudioLink(link)) }))
+        .map(({ rel, links }) => ({
+          rel,
+          links: links.filter((link) => !isAudioLink(link)),
+        }))
         .filter(({ links }) => links.length > 0),
     [allAcquisitionLinks],
   );
@@ -186,7 +198,84 @@ export function PublicationView({
     [allAcquisitionLinks],
   );
 
+  /**
+   * Send a library request and remember it on this device, so Discover shows its progress and
+   * the reader follows it (offering the switch once the translation is published).
+   */
+  const sendRequest = async (request: LibraryRequest) => {
+    const firstLink = acquisitionLinks.flatMap(({ links }) => links).find((link) => link.href);
+    const url = firstLink?.href ? resolveURL(firstLink.href, baseURL) : '';
+    const title = publication.metadata?.title || '';
+    const cover = imageUrl ?? '';
+    if (request.kind === 'readalong') {
+      await requestEdition(request.workId, request.lang, 'readalong');
+      rememberNarrationRequest({
+        work_id: request.workId,
+        lang: request.lang,
+        title,
+        cover,
+        url,
+      });
+      return;
+    }
+    const language = publication.metadata?.language;
+    await requestTranslation(
+      {
+        work_id: request.workId,
+        title,
+        author: authorNames.join(' & ') || null,
+        kind: 'original',
+        lang: (Array.isArray(language) ? language[0] : language) || '',
+        url,
+        cover,
+        identifier: String(publication.metadata?.identifier ?? ''),
+      },
+      request.lang,
+    );
+  };
+
+  const markRequested = (href: string, done: boolean) =>
+    setRequested((prev) => {
+      const next = new Set(prev);
+      if (done) next.add(href);
+      else next.delete(href);
+      return next;
+    });
+
+  const handleRequest = async (request: LibraryRequest) => {
+    markRequested(request.href, true);
+    try {
+      await sendRequest(request);
+      eventDispatcher.dispatch('toast', {
+        message: _('Requested. It will appear in the library when it is ready.'),
+        type: 'info',
+      });
+    } catch (error) {
+      console.warn('Publication: request failed', request, error);
+      markRequested(request.href, false);
+      eventDispatcher.dispatch('toast', {
+        message: _('Request failed, please try again.'),
+        type: 'error',
+      });
+    }
+  };
+
+  // Every book counts as available in every language: opening one that has no
+  // edition in the reader's language asks for its translation without a
+  // separate tap (as the book page's Read now does). The original opens
+  // meanwhile; the reader offers the switch when the translation is published.
+  const autoRequestTranslation = () => {
+    const request = requestLinks.find((link) => link.kind === 'translation');
+    if (!request || requested.has(request.href)) return;
+    markRequested(request.href, true);
+    sendRequest(request).catch((error) => {
+      console.warn('Publication: translation request failed', request, error);
+      markRequested(request.href, false);
+    });
+  };
+
   const handleActionButton = async (href: string, type?: string, forceDownload = false) => {
+    autoRequestTranslation();
     if (downloadedBook && !forceDownload) {
       navigateToReader(router, [downloadedBook.hash]);
       return;
@@ -205,7 +294,10 @@ export function PublicationView({
       if (book) {
         setDownloadedBook(book);
       }
-      eventDispatcher.dispatch('toast', { type: 'success', message: _('Download completed') });
+      eventDispatcher.dispatch('toast', {
+        type: 'success',
+        message: _('Download completed'),
+      });
     } catch (error) {
       console.error('Download failed:', error);
       if (error instanceof ImportError) {
@@ -535,11 +627,11 @@ export function PublicationView({
                 <button
                   key={link.href}
                   type='button'
-                  disabled={requested.has(link.href!)}
-                  onClick={() => handleRequest(link.href!)}
+                  disabled={requested.has(link.href)}
+                  onClick={() => handleRequest(link)}
                   className='btn btn-outline min-w-20 rounded-3xl'
                 >
-                  {requested.has(link.href!) ? `✓ ${link.title}` : link.title}
+                  {requested.has(link.href) ? `✓ ${link.title}` : link.title}
                 </button>
               ))}
 
