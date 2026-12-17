@@ -120,6 +120,18 @@ export const parseWorkId = (identifier?: string | null): number | null => {
   return match ? Number(match[1]) : null;
 };
 
+/** Book page route for a catalog entry, or null when it has no work id (third-party catalogs). */
+export const bookPageHref = (
+  identifier?: string | null,
+  language?: string | string[] | null,
+): string | null => {
+  const workId = parseWorkId(identifier);
+  if (!workId) return null;
+  const entryLang = (Array.isArray(language) ? language[0] : language) || '';
+  const lang = entryLang ? toContentLanguage(entryLang) : getContentLanguage();
+  return `/book?work=${workId}&lang=${encodeURIComponent(lang)}`;
+};
+
 /** The catalog is a set of PostgREST RPCs (`…/rest/v1/rpc`) rather than the catalog server. */
 const isRpcCatalog = (base: string): boolean => /\/rest\/v1\/rpc$/.test(base);
 
