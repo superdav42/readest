@@ -208,7 +208,8 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 <IoMdCloseCircle className='h-4 w-4' />
               </button>
             )}
-            {searchTarget !== 'text' && (
+            {/* Phones: while a query is typed only Clear stays, so it doesn't cover the text. */}
+            {searchTarget !== 'text' && !(isNarrow && searchQuery) && (
               <>
                 <span className='bg-base-content/50 mx-2 h-4 w-[0.5px]'></span>
                 <Dropdown

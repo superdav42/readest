@@ -28,6 +28,8 @@ export interface ShelfSection {
   definition: BookshelfDefinition;
   items: (Book | BooksGroup)[];
   hideHeading?: boolean;
+  /** Shown instead of "No books" when the section has none. */
+  emptyText?: string;
 }
 interface StreamProps {
   sections: ShelfSection[];
@@ -407,7 +409,10 @@ export default function BookshelfStream({
               if (row.type === 'empty')
                 return (
                   <p className='text-base-content/60 transform-wrapper px-4 py-8 text-sm sm:px-6'>
-                    {row.section.hideHeading ? _('No books') : _('No books in {{name}}', { name })}
+                    {row.section.emptyText ??
+                      (row.section.hideHeading
+                        ? _('No books')
+                        : _('No books in {{name}}', { name }))}
                   </p>
                 );
               if (row.type === 'carousel')

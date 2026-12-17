@@ -1,10 +1,11 @@
 // Modified 2026-10-25 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
-import CatalogSearchHint from './CatalogSearchHint';
+import CatalogSearchResults from './CatalogSearchResults';
 import LibraryEmptyState from './LibraryEmptyState';
 import LibraryImportButton from './LibraryImportButton';
 import BrowseLibraryButton from '@/components/BrowseLibraryButton';
 import {
   getLibraryBrowsePath,
+  getBookWorkId,
   getLibrarySearchPath,
   isSharedLibraryOnly,
 } from '@/services/gutenbergLibrary';
@@ -12,7 +13,7 @@ import clsx from 'clsx';
 import { MdManageSearch } from 'react-icons/md';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PiBooks, PiPlus } from 'react-icons/pi';
+import { PiPlus } from 'react-icons/pi';
 import { useOverlayScrollbars } from 'overlayscrollbars-react';
 import 'overlayscrollbars/overlayscrollbars.css';
 import { Book, BooksGroup, type LibrarySearchConfig, ReadingStatus } from '@/types/book';
@@ -213,7 +214,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const selectAllAppliedRef = useRef(false);
   const isImportingBook = useRef(false);
   const iconSize15 = useResponsiveSize(15);
-  const autofocusRef = useAutoFocus<HTMLDivElement>();
+  // The bookshelf mounts when a search starts (it replaces Discover): leave the focus in the box.
+  const autofocusRef = useAutoFocus<HTMLDivElement>({ yieldToTextEntry: true });
   useSpatialNavigation(autofocusRef);
 
   const { setCurrentBookshelf, setLibrary, updateBooks } = useLibraryStore();
@@ -282,6 +284,17 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     return queryTerm ? visibleBooks.filter((book) => bookFilter(book)) : visibleBooks;
   }, [visibleBooks, queryTerm]);
 
+  // A book search also looks through the online catalog, listed after the device's matches.
+  const catalogQuery =
+    queryTerm && !contentSearch?.query.trim() && getLibrarySearchPath(queryTerm) ? queryTerm : null;
+  const localWorkIds = useMemo(
+    () =>
+      new Set(
+        visibleBooks.map((book) => getBookWorkId(book)).filter((id): id is number => id !== null),
+      ),
+    [visibleBooks],
+  );
+
   const manualGroupName = groupBy === LibraryGroupByType.Group ? getGroupName(groupId) : undefined;
   const pageDurations = useMedianPageDurationsSecs(libraryBooks, showTimeRemaining);
   const today = useBookshelfDate(definitions);
@@ -321,10 +334,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         {
           definition: {
             ...defaultShelf,
-            name: _('Search results'),
+            name: catalogQuery ? _('On this device') : _('Search results'),
             sort: globalSort,
             layout: viewMode === 'list' ? 'list' : 'grid',
           },
+          emptyText: catalogQuery ? _('No matches on this device.') : undefined,
           items: [...filteredBooks].sort(
             createBookSorter(
               globalSort.by,
@@ -376,6 +390,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   }, [
     results,
     queryTerm,
+    catalogQuery,
     filteredBooks,
     defaultShelf,
     viewMode,
@@ -994,7 +1009,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   );
   const lastShelf = sections.at(-1)?.definition;
   const importTile =
-    visibleBooks.length > 0 && lastShelf?.layout === 'grid' ? (
+    visibleBooks.length > 0 && lastShelf?.layout === 'grid' && !catalogQuery ? (
       <div
         className='bookshelf-import-item mx-0 my-2 sm:mx-4 sm:my-4'
         style={
@@ -1021,7 +1036,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         )}
       </div>
     ) : undefined;
-  const importAction = !importTile ? (
+  const importAction = catalogQuery ? (
+    <CatalogSearchResults query={catalogQuery} lang={contentLanguage} localWorkIds={localWorkIds} />
+  ) : !importTile ? (
     <div className='flex justify-center px-4 py-4'>
       <LibraryImportButton onImport={handleImportBooks} />
     </div>
@@ -1037,21 +1054,6 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     >
       {!contentSearch?.query.trim() && queryTerm && (
         <div className='flex shrink-0 flex-wrap justify-center gap-2 px-4 pb-2'>
-          {getLibrarySearchPath(queryTerm) && (
-            <button
-              type='button'
-              onClick={() => router.push(getLibrarySearchPath(queryTerm)!)}
-              className={clsx(
-                'eink-bordered border-base-200 bg-base-100 hover:border-base-300 hover:bg-base-300/40',
-                'text-base-content/80 hover:text-base-content not-eink:transition-colors',
-                'flex h-9 items-center gap-2 rounded-lg border px-4 text-sm font-medium duration-150',
-                'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
-              )}
-            >
-              <PiBooks aria-hidden='true' className='h-5 w-5' />
-              {_('Search all books')}
-            </button>
-          )}
           <button
             type='button'
             onClick={onSearchContents}
@@ -1065,12 +1067,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             <MdManageSearch aria-hidden='true' className='h-5 w-5' />
             {_('Search in book contents')}
           </button>
-          {getLibrarySearchPath(queryTerm) && (
-            <CatalogSearchHint localMatches={filteredBooks.length} />
-          )}
         </div>
       )}
-      {!visibleBooks.length ? (
+      {!visibleBooks.length && !catalogQuery ? (
         <div className='flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto p-6'>
           <LibraryEmptyState onImport={handleImportBooks} />
         </div>
