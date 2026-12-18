@@ -90,6 +90,8 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   const [listening, setListening] = useState(false);
   /** Audio plays now (or is paused): the "Ready to listen" offer stays hidden meanwhile. */
   const [audioOn, setAudioOn] = useState(false);
+  /** A streamed voice waits for its next part, or is about to start after a switch. */
+  const [voiceWaiting, setVoiceWaiting] = useState(false);
   /** Closed with ×: hidden for this book until the page is reloaded. */
   const [dismissed, setDismissed] = useState(false);
   /** Speak is waiting for the book's background download (a big book opened by streaming). */
@@ -135,6 +137,8 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   useEffect(() => {
     setOffer(false);
     if (workId === null || !bookHash || !loaded || narrated || isWanted || dismissed) return;
+    // Opened to listen (a switch that lands here and starts playing): nothing to offer.
+    if (sessionStorage.getItem(LANDING_KEY)?.includes(bookHash)) return;
     let cancelled = false;
     fetchWorkVoices(workId, lang)
       .then((listing) => {
@@ -276,7 +280,7 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
     // A voice waiting for its next part (useVoiceOnDemand) is listening too: no offer meanwhile.
     const onVoicePreparing = (event: CustomEvent) => {
       const detail = event.detail as { bookKey?: string; preparing?: boolean };
-      if (detail.bookKey === bookKey && detail.preparing) setAudioOn(true);
+      if (detail.bookKey === bookKey) setVoiceWaiting(!!detail.preparing);
     };
     eventDispatcher.on(NARRATION_REQUESTED_EVENT, onRequested);
     eventDispatcher.on('tts-playback-state', onPlayback);
@@ -500,7 +504,7 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
 
   const waitingForDownload = preparing && !dismissed;
   // Not while audio already plays (a read-along voice of this text): it would offer what runs.
-  if (offer && !audioOn && !active && !waitingForDownload) {
+  if (offer && !audioOn && !voiceWaiting && !active && !waitingForDownload) {
     return (
       <div
         className='pointer-events-none absolute inset-x-0 z-20 flex justify-center px-3'
