@@ -2,7 +2,8 @@
 // Added 2026-11-12 for the Gutenberg AI fork of Readest; see MODIFICATIONS.md.
 //
 // Read-along voices are built as people listen. A LibriVox recording is cleaned and aligned a
-// few tracks at a time (migration 0391), so while a library voice plays this hook
+// few tracks at a time (migration 0391), and AI narration is published chapter by chapter as it
+// is made (modified 2026-12-18: AI voices too). While a library voice plays this hook
 //   * tells the catalog where the listener is (request_voice: the track and the two after it),
 //     which queues a reader-priority job when they are not built yet,
 //   * swaps newer builds into the voice in place (more tracks, or tracks cleaned again), and
@@ -15,10 +16,11 @@ import { eventDispatcher } from '@/utils/event';
 import {
   fetchWorkVoices,
   parseWorkId,
+  requestEdition,
   requestVoice,
   toContentLanguage,
 } from '@/services/gutenbergLibrary';
-import { LibraryVoice } from '@/services/tts/libraryVoice';
+import { LibraryVoice, getChosenLibraryVoice } from '@/services/tts/libraryVoice';
 import { isOffline, topUpVoiceDownload } from '@/services/tts/voiceOffline';
 import type { TTSController } from '@/services/tts/TTSController';
 
@@ -95,7 +97,26 @@ export const useVoiceOnDemand = (
       const controller = controllerRef.current;
       const voice = controller?.activeLibraryVoice;
       // Nothing to ask the catalog without a connection (a saved voice plays on its own).
-      if (busy || isOffline() || !controller || !voice || voice.info.kind !== 'human') return;
+      if (busy || isOffline() || !controller || !voice) return;
+      if (voice.info.kind === 'ai') {
+        // AI narration grows by itself (its job narrates the whole book): take each newer
+        // publication in place while it is still being made.
+        if (voice.complete) return;
+        identity ??= identityOf(bookKey);
+        if (!identity) return;
+        busy = true;
+        try {
+          const listing = await fetchWorkVoices(identity.workId, identity.lang, true);
+          const info = listing?.voices.find((v) => v.key === voice.info.key);
+          if (info) await controller.refreshLibraryVoice(info);
+        } catch (error) {
+          console.warn('Voice on demand: could not follow the narration', error);
+        } finally {
+          busy = false;
+        }
+        return;
+      }
+      if (voice.info.kind !== 'human') return;
       const track = controller.currentLibraryTrack();
       if (track === null) return;
       identity ??= identityOf(bookKey);
@@ -153,25 +174,50 @@ export const useVoiceOnDemand = (
       announce(true);
       const began = Date.now();
       let loaded: LibraryVoice | null = null;
+      // The voice the listener was playing: the chosen one, else the default recording, else
+      // the AI narration.
+      const chosen = getChosenLibraryVoice(identity.workId, identity.lang);
+      let narrationAsked = false;
       try {
         while (Date.now() - began < WAIT_GIVE_UP_MS) {
           const listing = await fetchWorkVoices(identity.workId, identity.lang, true);
-          const info = listing?.voices.find((v) => v.kind === 'human' && v.default) ?? null;
+          const voices = listing?.voices ?? [];
+          const info =
+            voices.find((v) => v.key === chosen) ??
+            voices.find((v) => v.kind === 'human' && v.default) ??
+            voices.find((v) => v.kind === 'ai') ??
+            null;
           if (!info) break;
-          // Which track to ask for: the first not built when playback ran out; for a start far
-          // ahead, the track at the same share of the book as the listener's section.
-          const unbuilt = info.tracks.findIndex((t) => t.ready === false);
-          let track = unbuilt >= 0 ? unbuilt : 0;
-          if (detail.mode === 'jump') {
-            const sizes = (view.book.sections ?? []).map((s) => s.size || 0);
-            const all = sizes.reduce((a, b) => a + b, 0);
-            const before = sizes.slice(0, detail.fromSection).reduce((a, b) => a + b, 0);
-            track = trackAtShare(
-              info.tracks.map((t) => t.seconds),
-              all ? before / all : 0,
-            );
+          let ready: boolean;
+          if (info.kind === 'ai') {
+            // AI narration: its job narrates from the listener's chapter next (once).
+            if (!narrationAsked) {
+              narrationAsked = true;
+              await requestEdition(
+                identity.workId,
+                identity.lang,
+                'readalong',
+                detail.fromSection,
+              ).catch(() => null);
+            }
+            ready = info.tracks.every((t) => t.ready !== false);
+          } else {
+            // Which track to ask for: the first not built when playback ran out; for a start
+            // far ahead, the track at the same share of the book as the listener's section.
+            const unbuilt = info.tracks.findIndex((t) => t.ready === false);
+            let track = unbuilt >= 0 ? unbuilt : 0;
+            if (detail.mode === 'jump') {
+              const sizes = (view.book.sections ?? []).map((s) => s.size || 0);
+              const all = sizes.reduce((a, b) => a + b, 0);
+              const before = sizes.slice(0, detail.fromSection).reduce((a, b) => a + b, 0);
+              track = trackAtShare(
+                info.tracks.map((t) => t.seconds),
+                all ? before / all : 0,
+              );
+            }
+            const answer = await requestVoice(identity.workId, identity.lang, track, AHEAD);
+            ready = answer.status === 'ready';
           }
-          const answer = await requestVoice(identity.workId, identity.lang, track, AHEAD);
           // The sync map is fetched once per published build, not on every look.
           if (!loaded || loaded.info.sync_url !== info.sync_url) loaded = new LibraryVoice(info);
           const voice = loaded;
@@ -183,7 +229,7 @@ export const useVoiceOnDemand = (
             const target =
               detail.mode === 'end'
                 ? forward
-                : forward === detail.fromSection || answer.status === 'ready'
+                : forward === detail.fromSection || ready
                   ? forward >= 0
                     ? forward
                     : voice.findSection(view.book, detail.fromSection, -1)
