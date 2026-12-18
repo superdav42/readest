@@ -37,6 +37,7 @@ import {
 import { openCatalogBook } from '@/services/openCatalogBook';
 import { setChosenLibraryVoice } from '@/services/tts/libraryVoice';
 import { formatEta } from './TranslationPreviewBanner';
+import { VOICE_PREPARING_EVENT } from '../hooks/useVoiceOnDemand';
 
 /** Set by Speak when it asks for narration: { workId, lang, autoplay }. */
 export const NARRATION_WANTED_KEY = 'gai:narrationWanted';
@@ -122,9 +123,10 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   // reports no narration job, which also covers a reload into a newer edition.
   const following = workId !== null && (isWanted || narrated);
 
-  // A book opened as its text-only edition (Discover opens that for a read-along, which is far
-  // larger): once it is open, check once whether a narration exists and offer it. Nothing is
-  // downloaded until the listener taps; then the wish below makes this banner open it in place.
+  // A book opened as a text without its voices (the original or a translation): once it is open,
+  // check once whether it has a streamed voice (a recording or AI narration) and offer it.
+  // Nothing is downloaded until the listener taps; then it opens the voices' text and streams.
+  // (Modified 2026-12-18: offered for any voice, no longer for read-along editions.)
   const loaded = !!bookData?.bookDoc;
   const [offer, setOffer] = useState(false);
   const bookHash = book?.hash;
@@ -132,11 +134,10 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
     setOffer(false);
     if (workId === null || !bookHash || !loaded || narrated || isWanted || dismissed) return;
     let cancelled = false;
-    fetchWork(workId, lang)
-      .then((latest) => {
-        const best = latest.best;
-        if (cancelled || best?.kind !== 'readalong' || !best.hash) return;
-        setOffer(best.hash !== bookHash && best.lang === lang);
+    fetchWorkVoices(workId, lang)
+      .then((listing) => {
+        if (cancelled || !listing?.voices.length || !listing.text?.hash) return;
+        setOffer(listing.text.hash !== bookHash);
       })
       .catch(() => undefined);
     return () => {
@@ -270,13 +271,20 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
         setTimeout(() => !played.current && setNeedsTap(true), 4000);
       }
     };
+    // A voice waiting for its next part (useVoiceOnDemand) is listening too: no offer meanwhile.
+    const onVoicePreparing = (event: CustomEvent) => {
+      const detail = event.detail as { bookKey?: string; preparing?: boolean };
+      if (detail.bookKey === bookKey && detail.preparing) setAudioOn(true);
+    };
     eventDispatcher.on(NARRATION_REQUESTED_EVENT, onRequested);
     eventDispatcher.on('tts-playback-state', onPlayback);
     eventDispatcher.on('narration-preparing', onPreparing);
+    eventDispatcher.on(VOICE_PREPARING_EVENT, onVoicePreparing);
     return () => {
       eventDispatcher.off(NARRATION_REQUESTED_EVENT, onRequested);
       eventDispatcher.off('tts-playback-state', onPlayback);
       eventDispatcher.off('narration-preparing', onPreparing);
+      eventDispatcher.off(VOICE_PREPARING_EVENT, onVoicePreparing);
     };
   }, [bookKey]);
 
