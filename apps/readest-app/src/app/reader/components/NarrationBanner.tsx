@@ -422,7 +422,9 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       }
       if (!newer) return;
       const latestWish = readWanted();
-      if (isWanted && (!narrated || latestWish?.atSection != null)) {
+      // A new request waits for the streamed voice above; it never opens a read-along edition.
+      if (isWanted && !narrated) return;
+      if (isWanted && latestWish?.atSection != null) {
         // The first narration exists, or a newer one may reach the chapter the listener is
         // waiting at: open it here and start listening. The wish stays in session storage,
         // so each later part also carries on playing when one runs out.

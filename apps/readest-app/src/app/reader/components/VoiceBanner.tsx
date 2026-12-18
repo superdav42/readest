@@ -197,15 +197,13 @@ const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       const answer = await requestVoice(workId, lang, 0, 2).catch(() => null);
       if (cancelled || !answer) return;
       if (answer.status === 'unavailable') {
-        // No recording after all: let a later Speak fall back to AI narration.
+        // No recording after all: Speak again, which now asks for AI narration (streamed as a
+        // voice once its first chapter is made; NarrationBanner). Modified 2026-12-18: the
+        // listener no longer has to press Speak a second time.
         sessionStorage.removeItem(VOICE_WANTED_KEY);
         setWanted(null);
         stopOriginal();
-        eventDispatcher.dispatch('toast', {
-          message: _('No recording of this book is available yet.'),
-          type: 'info',
-          timeout: 5000,
-        });
+        eventDispatcher.dispatch('tts-speak', { bookKey });
         return;
       }
       if (answer.source && !started) {
