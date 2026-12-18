@@ -1001,18 +1001,7 @@ export class TTSController extends EventTarget {
       const narrated = this.#findNarratedSection(this.view.book, sectionIndex, direction);
       if (narrated === -1) {
         // Gutenberg AI fork: a library voice built track by track has not reached this far yet.
-        if (direction === 1 && this.#libraryVoice && !this.#libraryVoice.complete) {
-          // The last sentence read aloud: a voice that grows inside a chapter (AI narration of a
-          // book in one document) carries on right after it.
-          const node = this.#getTts()?.getLastRange()?.startContainer;
-          const element = (node?.nodeType === 1 ? node : node?.parentElement) as Element | null;
-          const lastSentence = element?.closest('[id^="gai-s"]')?.id ?? null;
-          this.dispatchEvent(
-            new CustomEvent('library-voice-wait', {
-              detail: { fromSection: sectionIndex, lastSentence },
-            }),
-          );
-        }
+        if (direction === 1) this.#emitLibraryVoiceWait(sectionIndex);
         return false;
       }
       sectionIndex = narrated;
@@ -1705,12 +1694,30 @@ export class TTSController extends EventTarget {
     return await this.#initTTSForSection(index);
   }
 
+  /**
+   * Gutenberg AI fork: a library voice built as people listen (a LibriVox recording track by
+   * track, AI narration chapter by chapter) has not reached `fromSection` yet. Tells the reader
+   * to wait for it, with the last sentence read aloud: a voice that grows inside a chapter (AI
+   * narration, a book in one document) carries on right after it.
+   */
+  #emitLibraryVoiceWait(fromSection: number): void {
+    if (!this.narrationActive || !this.#libraryVoice || this.#libraryVoice.complete) return;
+    const node = this.#getTts()?.getLastRange()?.startContainer;
+    const element = (node?.nodeType === 1 ? node : node?.parentElement) as Element | null;
+    const lastSentence = element?.closest('[id^="gai-s"]')?.id ?? null;
+    this.dispatchEvent(
+      new CustomEvent('library-voice-wait', { detail: { fromSection, lastSentence } }),
+    );
+  }
+
   async #initTTSForNextSection(): Promise<boolean> {
     if (await this.#initTTSForAdjacentChunk(1)) return true;
     const nextIndex = this.#ttsSectionIndex + 1;
     const sections = this.view.book.sections;
 
     if (!sections || nextIndex >= sections.length) {
+      // The end of the book, or of what a growing voice has so far (a book in one document).
+      this.#emitLibraryVoiceWait(nextIndex);
       return false;
     }
 

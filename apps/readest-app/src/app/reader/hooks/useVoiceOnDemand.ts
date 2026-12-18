@@ -23,6 +23,7 @@ import {
 import { LibraryVoice, getChosenLibraryVoice } from '@/services/tts/libraryVoice';
 import { isOffline, topUpVoiceDownload } from '@/services/tts/voiceOffline';
 import type { TTSController } from '@/services/tts/TTSController';
+import { speakFromSentence } from '../utils/speakFromSentence';
 
 /** Tracks asked for after the one being listened to. */
 const AHEAD = 2;
@@ -113,26 +114,11 @@ export const useVoiceOnDemand = (
       const controller = controllerRef.current;
       const voice = controller?.activeLibraryVoice;
       // Nothing to ask the catalog without a connection (a saved voice plays on its own).
-      if (busy || isOffline() || !controller || !voice) return;
-      if (voice.info.kind === 'ai') {
-        // AI narration grows by itself (its job narrates the whole book): take each newer
-        // publication in place while it is still being made.
-        if (voice.complete) return;
-        identity ??= identityOf(bookKey);
-        if (!identity) return;
-        busy = true;
-        try {
-          const listing = await fetchWorkVoices(identity.workId, identity.lang, true);
-          const info = listing?.voices.find((v) => v.key === voice.info.key);
-          if (info) await controller.refreshLibraryVoice(info);
-        } catch (error) {
-          console.warn('Voice on demand: could not follow the narration', error);
-        } finally {
-          busy = false;
-        }
-        return;
-      }
-      if (voice.info.kind !== 'human') return;
+      // AI narration grows by itself (its job narrates the whole book). Its newer publications
+      // are taken when playback reaches the end of what it has (the wait below), not in place:
+      // the chapter being played keeps its old clips, so a refreshed index would advance to the
+      // next chapter past the sentences just added to this one.
+      if (busy || isOffline() || !controller || !voice || voice.info.kind !== 'human') return;
       const track = controller.currentLibraryTrack();
       if (track === null) return;
       identity ??= identityOf(bookKey);
@@ -185,10 +171,11 @@ export const useVoiceOnDemand = (
       const view = useReaderStore.getState().getView(bookKey);
       if (!identity || !view?.book) return;
       waiting.current = true;
-      // The voice the listener was playing: the chosen one, else the default recording, else
-      // the AI narration.
-      const chosen = getChosenLibraryVoice(identity.workId, identity.lang);
-      const ai = chosen?.startsWith('ai-') ?? false;
+      // The voice the listener was playing: the one the player has, else the chosen one, else
+      // the default recording, else the AI narration.
+      const active = controllerRef.current?.activeLibraryVoice?.info;
+      const chosen = active?.key ?? getChosenLibraryVoice(identity.workId, identity.lang);
+      const ai = active ? active.kind === 'ai' : (chosen?.startsWith('ai-') ?? false);
       const announce = (preparing: boolean) =>
         eventDispatcher.dispatch(VOICE_PREPARING_EVENT, { bookKey, preparing, ai });
       announce(true);
@@ -265,7 +252,9 @@ export const useVoiceOnDemand = (
                 announce(false);
                 waiting.current = false;
                 await view.goTo(`${section.id}#${ids[at + 1]}`);
-                setTimeout(() => eventDispatcher.dispatch('tts-speak', { bookKey }), 600);
+                // Speak from that sentence's own range: a bare tts-speak would start again at
+                // the saved place, which can be the sentence just heard.
+                setTimeout(() => void speakFromSentence(bookKey, index, ids[at + 1]), 600);
                 return;
               }
             }

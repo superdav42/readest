@@ -102,6 +102,8 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   /** Whether audio has actually played for this book on this page (autoplay can be refused). */
   const played = useRef(false);
   const switchedTo = useRef<string | null>(null);
+  /** A streamed voice is being opened (listenWithVoice): later polls wait for it. */
+  const voiceOpening = useRef(false);
 
   const book = bookData?.book;
   const metadata = bookData?.bookDoc?.metadata as
@@ -123,9 +125,9 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   // reports no narration job, which also covers a reload into a newer edition.
   const following = workId !== null && (isWanted || narrated);
 
-  // A book opened as a text without its voices (the original or a translation): once it is open,
-  // check once whether it has a streamed voice (a recording or AI narration) and offer it.
-  // Nothing is downloaded until the listener taps; then it opens the voices' text and streams.
+  // A library book: once it is open, check once whether it has a streamed voice (a recording or
+  // AI narration) and offer it. Nothing is downloaded until the listener taps; then it streams,
+  // on this text when it is the voices' own, else after opening the voices' text.
   // (Modified 2026-12-18: offered for any voice, no longer for read-along editions.)
   const loaded = !!bookData?.bookDoc;
   const [offer, setOffer] = useState(false);
@@ -137,7 +139,7 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
     fetchWorkVoices(workId, lang)
       .then((listing) => {
         if (cancelled || !listing?.voices.length || !listing.text?.hash) return;
-        setOffer(listing.text.hash !== bookHash);
+        setOffer(true);
       })
       .catch(() => undefined);
     return () => {
@@ -361,6 +363,17 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
    * 2026-12-18). False when the book has no such voice.
    */
   const listenWithVoice = async (key?: string, landIndex?: number): Promise<boolean> => {
+    // One at a time: polls keep running while a large text is imported.
+    if (!appService || workId === null || voiceOpening.current) return false;
+    voiceOpening.current = true;
+    try {
+      return await openVoice(key, landIndex);
+    } finally {
+      voiceOpening.current = false;
+    }
+  };
+
+  const openVoice = async (key?: string, landIndex?: number): Promise<boolean> => {
     if (!appService || workId === null) return false;
     const listing = await fetchWorkVoices(workId, lang, true).catch(() => null);
     const voices = listing?.voices ?? [];
@@ -368,6 +381,13 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       ? voices.find((v) => v.key === key)
       : (voices.find((v) => v.default) ?? voices[0]);
     if (!listing?.text?.url || !voice) return false;
+    if (listing.text.hash === book?.hash) {
+      // This is the voices' text already: play here.
+      setChosenLibraryVoice(listing.work_id, listing.lang, voice.key);
+      if (landIndex != null) await getView(bookKey)?.goTo(landIndex);
+      setTimeout(() => eventDispatcher.dispatch('tts-speak', { bookKey }), 300);
+      return true;
+    }
     setSwitching(true);
     try {
       const opened = await openCatalogBook(appService, {
@@ -413,6 +433,7 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
           const wish = readWanted();
           if (await listenWithVoice(ai.key, wish?.atSection)) {
             sessionStorage.removeItem(NARRATION_WANTED_KEY);
+            setWanted(null);
             clearInterval(timer);
           }
           return;
