@@ -401,7 +401,8 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   }, [workId, lang, book?.hash, following, narrated, isWanted]);
 
   const waitingForDownload = preparing && !dismissed;
-  if (offer && !active && !waitingForDownload) {
+  // Not while audio already plays (a read-along voice of this text): it would offer what runs.
+  if (offer && !listening && !active && !waitingForDownload) {
     return (
       <div
         className='pointer-events-none absolute inset-x-0 z-20 flex justify-center px-3'
