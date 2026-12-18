@@ -50,6 +50,8 @@ export type VoiceWait = {
   fromSection: number;
   /** 'end': playback ran out of the built tracks. 'jump': the listener started beyond them. */
   mode: 'end' | 'jump';
+  /** 'end': the last sentence read aloud (a voice can grow inside the chapter it ran out in). */
+  lastSentence?: string | null;
 };
 
 /** Track whose time span contains this share of the recording (0..1). */
@@ -197,7 +199,7 @@ export const useVoiceOnDemand = (
       // Where playback ran out: AI narration publishes a chapter still being made with the
       // sentences narrated so far, so the rest of that chapter may follow before the next one.
       const heard = useReaderStore.getState().getProgress(bookKey)?.index ?? detail.fromSection;
-      const lastSpoken = lastSentenceId(view);
+      const lastSpoken = detail.lastSentence ?? lastSentenceId(view);
       try {
         while (Date.now() - began < giveUp) {
           const listing = await fetchWorkVoices(identity.workId, identity.lang, true);
@@ -248,9 +250,17 @@ export const useVoiceOnDemand = (
           if (voice.loaded) {
             // The chapter that ran out has grown: carry on at its first new sentence.
             if (detail.mode === 'end' && info.kind === 'ai' && lastSpoken) {
-              const ids = voice.sentenceIds(view.book, heard);
+              // The section the last sentence belongs to (usually the one being heard).
+              const count = view.book.sections?.length ?? 0;
+              let index = heard;
+              if (!voice.sentenceIds(view.book, index).includes(lastSpoken)) {
+                for (let i = 0; i < count; i++) {
+                  if (voice.sentenceIds(view.book, i).includes(lastSpoken)) index = i;
+                }
+              }
+              const ids = voice.sentenceIds(view.book, index);
               const at = ids.indexOf(lastSpoken);
-              const section = view.book.sections?.[heard];
+              const section = view.book.sections?.[index];
               if (at >= 0 && at < ids.length - 1 && section?.id) {
                 announce(false);
                 waiting.current = false;

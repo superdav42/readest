@@ -1002,8 +1002,15 @@ export class TTSController extends EventTarget {
       if (narrated === -1) {
         // Gutenberg AI fork: a library voice built track by track has not reached this far yet.
         if (direction === 1 && this.#libraryVoice && !this.#libraryVoice.complete) {
+          // The last sentence read aloud: a voice that grows inside a chapter (AI narration of a
+          // book in one document) carries on right after it.
+          const node = this.#getTts()?.getLastRange()?.startContainer;
+          const element = (node?.nodeType === 1 ? node : node?.parentElement) as Element | null;
+          const lastSentence = element?.closest('[id^="gai-s"]')?.id ?? null;
           this.dispatchEvent(
-            new CustomEvent('library-voice-wait', { detail: { fromSection: sectionIndex } }),
+            new CustomEvent('library-voice-wait', {
+              detail: { fromSection: sectionIndex, lastSentence },
+            }),
           );
         }
         return false;

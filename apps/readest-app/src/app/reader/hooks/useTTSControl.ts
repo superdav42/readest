@@ -1084,13 +1084,17 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
             );
             ttsController.setLibraryVoices(voices, active);
             if (voices.length) {
-              ttsController.addEventListener('library-voice-wait', (event) =>
+              ttsController.addEventListener('library-voice-wait', (event) => {
+                const detail = (
+                  event as CustomEvent<{ fromSection: number; lastSentence?: string | null }>
+                ).detail;
                 eventDispatcher.dispatch(VOICE_WAIT_EVENT, {
                   bookKey,
-                  fromSection: (event as CustomEvent<{ fromSection: number }>).detail.fromSection,
+                  fromSection: detail.fromSection,
+                  lastSentence: detail.lastSentence ?? null,
                   mode: 'end',
-                }),
-              );
+                });
+              });
               ttsController.addEventListener('library-voice-change', (event) =>
                 setChosenLibraryVoice(
                   workId,
