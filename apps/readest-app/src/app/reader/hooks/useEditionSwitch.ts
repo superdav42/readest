@@ -17,6 +17,7 @@ import {
   requestEdition,
   toContentLanguage,
 } from '@/services/gutenbergLibrary';
+import { preferTextEdition } from '@/services/openCatalogBook';
 import { eventDispatcher } from '@/utils/event';
 import { reloadReaderWith } from '@/utils/nav';
 
@@ -79,8 +80,18 @@ export const useEditionSwitch = (bookKey: string) => {
           type: 'info',
         });
         const appService = await envConfig.getAppService();
+        // The text, not a read-along edition with every audio clip inside (hundreds of MB):
+        // listening streams the book's voice instead.
+        const edition = await preferTextEdition(appService, {
+          work_id: work.text_work_id ?? workId,
+          lang: work.best.lang,
+          url: work.best.url,
+          hash: work.best.hash,
+          kind: work.best.kind,
+        });
+        if (seq !== switchSeq.current) return;
         const { library, setLibrary } = useLibraryStore.getState();
-        const book = await appService.importBook(work.best.url, library);
+        const book = await appService.importBook(edition.url, library);
         if (!book || seq !== switchSeq.current) return;
         setLibrary([...library]);
         await appService.saveLibraryBooks(library);

@@ -3,11 +3,12 @@
 // MODIFICATIONS.md.
 //
 // Narration that is still being made. After Speak asks for narration (useTTSControl), the
-// library narrates from the reader's chapter and publishes a read-along edition within
-// seconds, then larger ones as it goes. This banner follows that: it says how far along the
-// narration is, opens the first narrated edition at the same place and starts playing, and
-// when playback reaches the end of what is narrated so far, opens the larger edition there
-// and carries on playing.
+// library narrates from the reader's chapter and publishes it chapter by chapter as an AI voice
+// (streamed tracks plus a sync map). This banner says how far along the narration is and, once
+// the first chapter is published, opens the voice's text edition at the same place and starts
+// streaming; useVoiceOnDemand follows the rest. (Modified 2026-12-18: read-along editions, with
+// the audio inside one large file, are no longer opened; the switch into one below remains
+// only for narrations published that way.)
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,13 +28,16 @@ import {
 } from '@/services/tts/mediaOverlay/narratedSections';
 import {
   fetchWork,
+  fetchWorkVoices,
   forgetRequestedBook,
   parseWorkId,
   toContentLanguage,
   type LibraryWork,
 } from '@/services/gutenbergLibrary';
 import { openCatalogBook } from '@/services/openCatalogBook';
+import { setChosenLibraryVoice } from '@/services/tts/libraryVoice';
 import { formatEta } from './TranslationPreviewBanner';
+import { VOICE_PREPARING_EVENT } from '../hooks/useVoiceOnDemand';
 
 /** Set by Speak when it asks for narration: { workId, lang, autoplay }. */
 export const NARRATION_WANTED_KEY = 'gai:narrationWanted';
@@ -86,6 +90,8 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   const [listening, setListening] = useState(false);
   /** Audio plays now (or is paused): the "Ready to listen" offer stays hidden meanwhile. */
   const [audioOn, setAudioOn] = useState(false);
+  /** A streamed voice waits for its next part, or is about to start after a switch. */
+  const [voiceWaiting, setVoiceWaiting] = useState(false);
   /** Closed with ×: hidden for this book until the page is reloaded. */
   const [dismissed, setDismissed] = useState(false);
   /** Speak is waiting for the book's background download (a big book opened by streaming). */
@@ -98,6 +104,8 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   /** Whether audio has actually played for this book on this page (autoplay can be refused). */
   const played = useRef(false);
   const switchedTo = useRef<string | null>(null);
+  /** A streamed voice is being opened (listenWithVoice): later polls wait for it. */
+  const voiceOpening = useRef(false);
 
   const book = bookData?.book;
   const metadata = bookData?.bookDoc?.metadata as
@@ -119,21 +127,23 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   // reports no narration job, which also covers a reload into a newer edition.
   const following = workId !== null && (isWanted || narrated);
 
-  // A book opened as its text-only edition (Discover opens that for a read-along, which is far
-  // larger): once it is open, check once whether a narration exists and offer it. Nothing is
-  // downloaded until the listener taps; then the wish below makes this banner open it in place.
+  // A library book: once it is open, check once whether it has a streamed voice (a recording or
+  // AI narration) and offer it. Nothing is downloaded until the listener taps; then it streams,
+  // on this text when it is the voices' own, else after opening the voices' text.
+  // (Modified 2026-12-18: offered for any voice, no longer for read-along editions.)
   const loaded = !!bookData?.bookDoc;
   const [offer, setOffer] = useState(false);
   const bookHash = book?.hash;
   useEffect(() => {
     setOffer(false);
     if (workId === null || !bookHash || !loaded || narrated || isWanted || dismissed) return;
+    // Opened to listen (a switch that lands here and starts playing): nothing to offer.
+    if (sessionStorage.getItem(LANDING_KEY)?.includes(bookHash)) return;
     let cancelled = false;
-    fetchWork(workId, lang)
-      .then((latest) => {
-        const best = latest.best;
-        if (cancelled || best?.kind !== 'readalong' || !best.hash) return;
-        setOffer(best.hash !== bookHash && best.lang === lang);
+    fetchWorkVoices(workId, lang)
+      .then((listing) => {
+        if (cancelled || !listing?.voices.length || !listing.text?.hash) return;
+        setOffer(true);
       })
       .catch(() => undefined);
     return () => {
@@ -141,12 +151,14 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
     };
   }, [workId, lang, bookHash, loaded, narrated, isWanted, dismissed]);
 
-  const listenNow = () => {
+  const listenNow = async () => {
     if (workId === null) return;
+    setOffer(false);
+    // Stream it: the book's voice (recording or AI narration) on its text edition.
+    if (await listenWithVoice()) return;
     const wish: Wanted = { workId, lang, autoplay: true, since: Date.now() };
     sessionStorage.setItem(NARRATION_WANTED_KEY, JSON.stringify(wish));
     setWanted(wish);
-    setOffer(false);
   };
 
   // Land at the sentence the listener was at, and keep playing, after a switch.
@@ -265,13 +277,20 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
         setTimeout(() => !played.current && setNeedsTap(true), 4000);
       }
     };
+    // A voice waiting for its next part (useVoiceOnDemand) is listening too: no offer meanwhile.
+    const onVoicePreparing = (event: CustomEvent) => {
+      const detail = event.detail as { bookKey?: string; preparing?: boolean };
+      if (detail.bookKey === bookKey) setVoiceWaiting(!!detail.preparing);
+    };
     eventDispatcher.on(NARRATION_REQUESTED_EVENT, onRequested);
     eventDispatcher.on('tts-playback-state', onPlayback);
     eventDispatcher.on('narration-preparing', onPreparing);
+    eventDispatcher.on(VOICE_PREPARING_EVENT, onVoicePreparing);
     return () => {
       eventDispatcher.off(NARRATION_REQUESTED_EVENT, onRequested);
       eventDispatcher.off('tts-playback-state', onPlayback);
       eventDispatcher.off('narration-preparing', onPreparing);
+      eventDispatcher.off(VOICE_PREPARING_EVENT, onVoicePreparing);
     };
   }, [bookKey]);
 
@@ -341,6 +360,64 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
     [appService, workId, switching, currentPlace, narrated, book],
   );
 
+  /**
+   * Listen by streaming: open the voices' text edition at the reader's chapter (or `landIndex`)
+   * with `key` (default: the book's default voice) and start playing. Read-along editions, with
+   * every clip inside one file of up to hundreds of MB, are not downloaded for this (retired
+   * 2026-12-18). False when the book has no such voice.
+   */
+  const listenWithVoice = async (key?: string, landIndex?: number): Promise<boolean> => {
+    // One at a time: polls keep running while a large text is imported.
+    if (!appService || workId === null || voiceOpening.current) return false;
+    voiceOpening.current = true;
+    try {
+      return await openVoice(key, landIndex);
+    } finally {
+      voiceOpening.current = false;
+    }
+  };
+
+  const openVoice = async (key?: string, landIndex?: number): Promise<boolean> => {
+    if (!appService || workId === null) return false;
+    const listing = await fetchWorkVoices(workId, lang, true).catch(() => null);
+    const voices = listing?.voices ?? [];
+    const voice = key
+      ? voices.find((v) => v.key === key)
+      : (voices.find((v) => v.default) ?? voices[0]);
+    if (!listing?.text?.url || !voice) return false;
+    if (listing.text.hash === book?.hash) {
+      // This is the voices' text already: play here.
+      setChosenLibraryVoice(listing.work_id, listing.lang, voice.key);
+      if (landIndex != null) await getView(bookKey)?.goTo(landIndex);
+      setTimeout(() => eventDispatcher.dispatch('tts-speak', { bookKey }), 300);
+      return true;
+    }
+    setSwitching(true);
+    try {
+      const opened = await openCatalogBook(appService, {
+        work_id: listing.work_id,
+        kind: 'readalong',
+        lang: listing.lang,
+        url: listing.text.url,
+        hash: listing.text.hash,
+      });
+      setChosenLibraryVoice(listing.work_id, listing.lang, voice.key);
+      const index = landIndex ?? currentPlace().index;
+      sessionStorage.setItem(
+        LANDING_KEY,
+        JSON.stringify({ hash: opened.hash, index, autoplay: true } satisfies Landing),
+      );
+      if (isTauriAppPlatform()) reloadReaderWith(opened.hash);
+      else eventDispatcher.dispatch('open-book-in-reader', { bookHash: opened.hash });
+      return true;
+    } catch (error) {
+      console.warn('Narration: could not open the voice', error);
+      return false;
+    } finally {
+      setSwitching(false);
+    }
+  };
+
   // Follow the narration while it is being made.
   useEffect(() => {
     if (workId === null || !book || !following) return;
@@ -350,6 +427,22 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       const latest = await fetchWork(workId, lang).catch(() => null);
       if (cancelled || !latest) return;
       setWork(latest);
+      // Narration asked for in this book: once its AI voice has a narrated chapter, stream it
+      // (from the chapter the listener asked at). The voice follows the rest as it is made.
+      if (isWanted && !narrated && !switching) {
+        const listing = await fetchWorkVoices(workId, lang, true).catch(() => null);
+        const ai = listing?.voices.find((v) => v.kind === 'ai');
+        if (cancelled) return;
+        if (ai && ai.tracks.some((t) => t.ready !== false)) {
+          const wish = readWanted();
+          if (await listenWithVoice(ai.key, wish?.atSection)) {
+            sessionStorage.removeItem(NARRATION_WANTED_KEY);
+            setWanted(null);
+            clearInterval(timer);
+          }
+          return;
+        }
+      }
       const best = latest.best;
       const newer = best?.kind === 'readalong' && !!best.hash && best.hash !== book.hash;
       const jobActive = latest.jobs.some((j) => j.kind === 'readalong');
@@ -362,7 +455,9 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       }
       if (!newer) return;
       const latestWish = readWanted();
-      if (isWanted && (!narrated || latestWish?.atSection != null)) {
+      // A new request waits for the streamed voice above; it never opens a read-along edition.
+      if (isWanted && !narrated) return;
+      if (isWanted && latestWish?.atSection != null) {
         // The first narration exists, or a newer one may reach the chapter the listener is
         // waiting at: open it here and start listening. The wish stays in session storage,
         // so each later part also carries on playing when one runs out.
@@ -409,7 +504,7 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
 
   const waitingForDownload = preparing && !dismissed;
   // Not while audio already plays (a read-along voice of this text): it would offer what runs.
-  if (offer && !audioOn && !active && !waitingForDownload) {
+  if (offer && !audioOn && !voiceWaiting && !active && !waitingForDownload) {
     return (
       <div
         className='pointer-events-none absolute inset-x-0 z-20 flex justify-center px-3'

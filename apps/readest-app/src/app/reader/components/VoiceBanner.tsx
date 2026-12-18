@@ -28,6 +28,7 @@ import { openCatalogBook } from '@/services/openCatalogBook';
 import { fetchSyncMap, sectionIndexForHref } from '@/services/tts/libraryVoice';
 import { isOffline } from '@/services/tts/voiceOffline';
 import { pollDelay, VOICE_PREPARING_EVENT } from '../hooks/useVoiceOnDemand';
+import { speakFromSentence } from '../utils/speakFromSentence';
 
 /** Set by Speak when it asks for a voice: { workId, lang, since }. */
 export const VOICE_WANTED_KEY = 'gai:voiceWanted';
@@ -73,39 +74,6 @@ export const sentenceAt = (
   return before ? { sectionHref: before.sectionHref, sentenceId: before.sentenceId } : first;
 };
 
-/**
- * Start reading aloud at a sentence. A bare tts-speak starts at the first passage of the page
- * shown, which is up to a page (minutes of audio) before the sentence the listener had reached;
- * the sentence's own range starts exactly there. Waits for the section to render, falls back to
- * the page start when the sentence cannot be found.
- */
-const speakFromSentence = async (
-  bookKey: string,
-  sectionIndex: number,
-  sentenceId: string | undefined,
-) => {
-  let range: Range | null = null;
-  if (sentenceId && sectionIndex >= 0) {
-    for (let tries = 0; tries < 20 && !range; tries++) {
-      const view = useReaderStore.getState().getView(bookKey);
-      const doc = view?.renderer
-        ?.getContents?.()
-        .find((content: { index?: number }) => content.index === sectionIndex)?.doc;
-      const element = doc?.getElementById(sentenceId);
-      if (doc && element) {
-        range = doc.createRange();
-        range.selectNodeContents(element);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 150));
-      }
-    }
-  }
-  eventDispatcher.dispatch(
-    'tts-speak',
-    range ? { bookKey, range, index: sectionIndex } : { bookKey },
-  );
-};
-
 const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   const _ = useTranslation();
   const { appService } = useEnv();
@@ -120,6 +88,8 @@ const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   const [dismissed, setDismissed] = useState(false);
   /** The next part of a voice built as the listener goes is being made (useVoiceOnDemand). */
   const [preparingNext, setPreparingNext] = useState(false);
+  /** The part being prepared is AI narration (not a LibriVox recording). */
+  const [preparingAi, setPreparingAi] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
   const track = useRef(0);
   const switched = useRef(false);
@@ -142,8 +112,10 @@ const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       setWanted(readWanted());
     };
     const onPreparing = (event: CustomEvent) => {
-      const detail = event.detail as { bookKey?: string; preparing?: boolean };
-      if (detail.bookKey === bookKey) setPreparingNext(!!detail.preparing);
+      const detail = event.detail as { bookKey?: string; preparing?: boolean; ai?: boolean };
+      if (detail.bookKey !== bookKey) return;
+      setPreparingNext(!!detail.preparing);
+      setPreparingAi(!!detail.ai);
     };
     eventDispatcher.on(VOICE_REQUESTED_EVENT, onRequested);
     eventDispatcher.on(VOICE_PREPARING_EVENT, onPreparing);
@@ -197,15 +169,13 @@ const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       const answer = await requestVoice(workId, lang, 0, 2).catch(() => null);
       if (cancelled || !answer) return;
       if (answer.status === 'unavailable') {
-        // No recording after all: let a later Speak fall back to AI narration.
+        // No recording after all: Speak again, which now asks for AI narration (streamed as a
+        // voice once its first chapter is made; NarrationBanner). Modified 2026-12-18: the
+        // listener no longer has to press Speak a second time.
         sessionStorage.removeItem(VOICE_WANTED_KEY);
         setWanted(null);
         stopOriginal();
-        eventDispatcher.dispatch('toast', {
-          message: _('No recording of this book is available yet.'),
-          type: 'info',
-          timeout: 5000,
-        });
+        eventDispatcher.dispatch('tts-speak', { bookKey });
         return;
       }
       if (answer.source && !started) {
@@ -336,7 +306,9 @@ const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   const message = switching
     ? _('Opening the cleaned read-along…')
     : preparingNext
-      ? _('Preparing the next part of the recording…')
+      ? preparingAi
+        ? _('Preparing narration… it starts in a few seconds')
+        : _('Preparing the next part of the recording…')
       : playing
         ? _('Playing the original recording while the cleaned read-along is prepared')
         : source

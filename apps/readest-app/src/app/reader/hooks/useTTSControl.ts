@@ -1002,6 +1002,9 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       }
 
       let libraryVoiceBuilding = false;
+      // While the first section is prepared, "the voice has not reached here" is a start beyond
+      // it ('jump', sent from the catch below), not playback that ran out ('end').
+      let startingUp = true;
       try {
         // Gesture-path audio unlocks, BEFORE any network/plugin await: WebKit
         // rejects AudioContext.resume() outside the user-gesture window, and
@@ -1084,13 +1087,18 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
             );
             ttsController.setLibraryVoices(voices, active);
             if (voices.length) {
-              ttsController.addEventListener('library-voice-wait', (event) =>
+              ttsController.addEventListener('library-voice-wait', (event) => {
+                if (startingUp) return;
+                const detail = (
+                  event as CustomEvent<{ fromSection: number; lastSentence?: string | null }>
+                ).detail;
                 eventDispatcher.dispatch(VOICE_WAIT_EVENT, {
                   bookKey,
-                  fromSection: (event as CustomEvent<{ fromSection: number }>).detail.fromSection,
+                  fromSection: detail.fromSection,
+                  lastSentence: detail.lastSentence ?? null,
                   mode: 'end',
-                }),
-              );
+                });
+              });
               ttsController.addEventListener('library-voice-change', (event) =>
                 setChosenLibraryVoice(
                   workId,
@@ -1113,6 +1121,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
           return;
         }
         const ttsReady = await ttsController.initViewTTS(ttsFromIndex);
+        startingUp = false;
         if (startGenerationRef.current !== generation) {
           void ttsController.shutdown();
           return;

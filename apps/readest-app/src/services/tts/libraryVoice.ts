@@ -148,9 +148,13 @@ export class LibraryVoice {
     return this.info.tracks.filter((track) => track.ready !== false).length;
   }
 
-  /** True when every track of the recording is built (a voice made track by track grows). */
+  /**
+   * True when every track of the recording is built (a voice made track by track grows). AI
+   * narration still being made lists only the chapters narrated so far, all built, and says
+   * it is `progressive`: it is not complete until that flag goes.
+   */
   get complete(): boolean {
-    return this.builtTracks >= this.info.tracks.length;
+    return !this.info.info?.progressive && this.builtTracks >= this.info.tracks.length;
   }
 
   /** Index of the track an audio URL belongs to, or -1. */
@@ -199,6 +203,11 @@ export class LibraryVoice {
       if (sections.has(index)) return index;
     }
     return -1;
+  }
+
+  /** The sentence ids this voice times in a section, in reading order (none: empty). */
+  sentenceIds(book: BookDoc, sectionIndex: number): string[] {
+    return (this.#index(book).get(sectionIndex) ?? []).map((par) => par[0]);
   }
 
   loadSection(
