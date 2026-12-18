@@ -10,7 +10,7 @@ import { getAccessToken } from '@/utils/access';
 import { StripeProductMetadata } from '@/types/payment';
 import { AvailablePlan, PlanType } from '@/types/quota';
 
-let stripePromise: Promise<StripeClient | null>;
+let stripePromise: Promise<StripeClient | null> | null = null;
 
 export const getStripe = () => {
   if (!stripePromise) {
@@ -18,7 +18,11 @@ export const getStripe = () => {
       process.env.NODE_ENV === 'production'
         ? process.env['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_BASE64']
         : process.env['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_DEV_BASE64'];
-    stripePromise = loadStripe(atob(publishableKey!));
+    // A failed load is not cached: the next checkout tries again.
+    stripePromise = loadStripe(atob(publishableKey!)).catch((error) => {
+      stripePromise = null;
+      throw error;
+    });
   }
   return stripePromise;
 };

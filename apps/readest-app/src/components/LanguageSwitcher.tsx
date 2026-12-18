@@ -12,12 +12,14 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
 import {
   announceContentLanguage,
+  EDITION_LANGUAGE_EVENT,
   fetchLibraryLanguages,
   getCatalogBase,
   getContentLanguage,
   languageLabel,
   type LibraryLanguage,
 } from '@/services/gutenbergLibrary';
+import { eventDispatcher } from '@/utils/event';
 import { getDirFromLanguage } from '@/utils/rtl';
 
 // Content language -> Readest UI locale where they differ.
@@ -50,9 +52,10 @@ export default function LanguageSwitcher({
 
   const choose = async (code: string) => {
     // Same language as the interface: the open book can still be in another one (a book page
-    // opened with ?lang=es while the app is in English). Announce it so the reader switches.
+    // opened with ?lang=es while the app is in English). Only the reader acts on this; the
+    // catalog and the library keep what they show.
     if (code === current) {
-      await announceContentLanguage(code);
+      eventDispatcher.dispatch(EDITION_LANGUAGE_EVENT, { lang: code });
       return;
     }
     const { settings, setSettings, saveSettings, applyUILanguage } = useSettingsStore.getState();

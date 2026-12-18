@@ -4,13 +4,14 @@
 // new language at the same chapter, or requests that edition when it does not
 // exist yet. Chapter order is stable across editions (translations keep the
 // spine), so the section index carries the position across.
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useReaderStore } from '@/store/readerStore';
 import {
   CONTENT_LANGUAGE_EVENT,
+  EDITION_LANGUAGE_EVENT,
   fetchWork,
   parseWorkId,
   requestEdition,
@@ -27,6 +28,8 @@ export const useEditionSwitch = (bookKey: string) => {
   const _ = useTranslation();
   const { envConfig } = useEnv();
   const { getView, getProgress } = useReaderStore();
+  /** This book's latest language switch: an earlier one still loading gives way to it. */
+  const switchSeq = useRef(0);
 
   // Land on the chapter the reader was at before switching editions.
   useEffect(() => {
@@ -50,6 +53,7 @@ export const useEditionSwitch = (bookKey: string) => {
   useEffect(() => {
     const onLanguage = async (event: CustomEvent) => {
       const lang = (event.detail as { lang: string }).lang;
+      const seq = ++switchSeq.current;
       const view = getView(bookKey);
       const metadata = view?.book?.metadata as BookMetadata | undefined;
       const workId = parseWorkId(metadata?.identifier);
@@ -59,6 +63,7 @@ export const useEditionSwitch = (bookKey: string) => {
       );
       try {
         const work = await fetchWork(workId, lang);
+        if (seq !== switchSeq.current) return; // another language was chosen meanwhile
         if (!work.best) {
           await requestEdition(workId, lang, 'translation');
           eventDispatcher.dispatch('toast', {
@@ -76,7 +81,7 @@ export const useEditionSwitch = (bookKey: string) => {
         const appService = await envConfig.getAppService();
         const { library, setLibrary } = useLibraryStore.getState();
         const book = await appService.importBook(work.best.url, library);
-        if (!book) return;
+        if (!book || seq !== switchSeq.current) return;
         setLibrary([...library]);
         await appService.saveLibraryBooks(library);
         const index = getProgress(bookKey)?.index ?? 0;
@@ -87,8 +92,17 @@ export const useEditionSwitch = (bookKey: string) => {
         console.error('Edition switch failed', error);
       }
     };
+    // The interface language chosen again: only when this is the one open book, since a switch
+    // reloads the reader with this book alone.
+    const onEditionLanguage = (event: CustomEvent) => {
+      if (useReaderStore.getState().bookKeys.length === 1) void onLanguage(event);
+    };
     eventDispatcher.on(CONTENT_LANGUAGE_EVENT, onLanguage);
-    return () => eventDispatcher.off(CONTENT_LANGUAGE_EVENT, onLanguage);
+    eventDispatcher.on(EDITION_LANGUAGE_EVENT, onEditionLanguage);
+    return () => {
+      eventDispatcher.off(CONTENT_LANGUAGE_EVENT, onLanguage);
+      eventDispatcher.off(EDITION_LANGUAGE_EVENT, onEditionLanguage);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookKey]);
 };

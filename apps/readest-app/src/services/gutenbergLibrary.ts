@@ -18,6 +18,8 @@ import { isOffline, savedVoicesListing } from '@/services/tts/voiceOffline';
 import { eventDispatcher } from '@/utils/event';
 
 export const CONTENT_LANGUAGE_EVENT = 'content-language-changed';
+/** The interface language chosen again in the reader: open the book in it (reader only). */
+export const EDITION_LANGUAGE_EVENT = 'edition-language-requested';
 export const REQUEST_REL = 'http://gutenberg-ai.org/rel/request';
 
 export interface LibraryLanguage {
