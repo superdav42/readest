@@ -66,6 +66,8 @@ const BookRoute = () => {
 
   const [options, setOptions] = useState<ListenOptions | null>(null);
   const [work, setWork] = useState<LibraryWork | null>(null);
+  // The catalog has no such work (a stale or mistyped link): say so instead of an empty page.
+  const [notFound, setNotFound] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
   const [data, setData] = useState<BookPageData | null>(null);
   // fetchBookPage always settles (null without the RPC): Read now waits for it, so it knows
@@ -91,10 +93,13 @@ const BookRoute = () => {
     // A related book changes only the query: drop the previous book's work so Read now never
     // opens it.
     setWork(null);
+    setNotFound(false);
     void fetchListenOptions(workId, lang).then((result) => !cancelled && setOptions(result));
     fetchWork(workId, lang)
       .then((result) => !cancelled && setWork(result))
-      .catch(() => undefined);
+      .catch((error) => {
+        if (!cancelled && String(error?.message).endsWith('_404')) setNotFound(true);
+      });
     setData(null);
     setDataLoaded(false);
     setRelated([]);
@@ -240,83 +245,98 @@ const BookRoute = () => {
       }}
     >
       <PlayerHeader title={title} subtitle={_('Book')} onGoBack={handleGoBack} />
-      <div className='flex flex-1 flex-col overflow-y-auto'>
-        <BookHero
-          title={title}
-          originalTitle={work?.original_title}
-          data={data}
-          languageName={languageName(data?.card.lang ?? lang)}
-          readDisabled={!!opening || !libraryLoaded || !dataLoaded}
-          onRead={readNow}
-          onListen={
-            rows.length > 0
-              ? () =>
-                  listenRef.current?.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start',
-                  })
-              : undefined
-          }
-        />
-        <div className='mx-auto flex w-full max-w-2xl shrink-0 flex-col gap-6 px-4 pb-8 pt-2'>
-          {untranslated && (
-            <p className='text-base-content/75 text-center text-sm' data-testid='untranslated'>
-              {_(
-                'Not yet translated into {{language}}. Read now opens the original and asks for the translation.',
-                { language: languageName(lang) },
-              )}
-            </p>
-          )}
-          {data?.summary && <Summary text={data.summary} />}
-          <div ref={listenRef} className='flex scroll-mt-2 flex-col gap-2'>
-            {(rows.length > 0 || !options) && (
-              <h2 className='text-lg font-semibold tracking-tight'>{_('Listen')}</h2>
-            )}
-            {!options ? (
-              <Spinner loading />
-            ) : (
-              <ul className={clsx('flex flex-col gap-2')}>
-                {rows.map((row) => (
-                  <ListenRow
-                    key={row.key}
-                    label={row.label}
-                    details={row.details}
-                    versionDetail={row.versionDetail}
-                    sampleUrl={row.sampleUrl}
-                    busy={playing === row.key}
-                    disabled={!!playing || !!opening || !libraryLoaded}
-                    onPlay={() => void play(row.key)}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
-          <VersionsList
-            versions={versions}
-            disabled={!!opening || !libraryLoaded}
-            onOpen={openVersion}
-          />
-          {opening && (
-            <p className='text-base-content/70 text-sm' role='status'>
-              {_('Opening book…')}
-              {opening.progress > 0 &&
-                opening.progress < 1 &&
-                ` ${Math.round(opening.progress * 100)}%`}
-            </p>
-          )}
-          {data && <Details workId={workId} data={data} languageName={languageName} />}
-          {data && (
-            <BookRow
-              title={_('More by {{author}}', {
-                author: data.card.author ?? '',
-              })}
-              cards={data.by_author}
-              onOpen={openBook}
-            />
-          )}
-          <BookRow title={_('You may also enjoy…')} cards={related} onOpen={openBook} />
+      {notFound ? (
+        <div className='flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center'>
+          <p className='text-base-content/75' role='status'>
+            {_('This book is not in the library.')}
+          </p>
+          <button
+            type='button'
+            className='btn btn-contrast btn-sm'
+            onClick={() => navigateToLibrary(router)}
+          >
+            {_('Browse books')}
+          </button>
         </div>
-      </div>
+      ) : (
+        <div className='flex flex-1 flex-col overflow-y-auto'>
+          <BookHero
+            title={title}
+            originalTitle={work?.original_title}
+            data={data}
+            languageName={languageName(data?.card.lang ?? lang)}
+            readDisabled={!!opening || !libraryLoaded || !dataLoaded}
+            onRead={readNow}
+            onListen={
+              rows.length > 0
+                ? () =>
+                    listenRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'start',
+                    })
+                : undefined
+            }
+          />
+          <div className='mx-auto flex w-full max-w-2xl shrink-0 flex-col gap-6 px-4 pb-8 pt-2'>
+            {untranslated && (
+              <p className='text-base-content/75 text-center text-sm' data-testid='untranslated'>
+                {_(
+                  'Not yet translated into {{language}}. Read now opens the original and asks for the translation.',
+                  { language: languageName(lang) },
+                )}
+              </p>
+            )}
+            {data?.summary && <Summary text={data.summary} />}
+            <div ref={listenRef} className='flex scroll-mt-2 flex-col gap-2'>
+              {(rows.length > 0 || !options) && (
+                <h2 className='text-lg font-semibold tracking-tight'>{_('Listen')}</h2>
+              )}
+              {!options ? (
+                <Spinner loading />
+              ) : (
+                <ul className={clsx('flex flex-col gap-2')}>
+                  {rows.map((row) => (
+                    <ListenRow
+                      key={row.key}
+                      label={row.label}
+                      details={row.details}
+                      versionDetail={row.versionDetail}
+                      sampleUrl={row.sampleUrl}
+                      busy={playing === row.key}
+                      disabled={!!playing || !!opening || !libraryLoaded}
+                      onPlay={() => void play(row.key)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+            <VersionsList
+              versions={versions}
+              disabled={!!opening || !libraryLoaded}
+              onOpen={openVersion}
+            />
+            {opening && (
+              <p className='text-base-content/70 text-sm' role='status'>
+                {_('Opening book…')}
+                {opening.progress > 0 &&
+                  opening.progress < 1 &&
+                  ` ${Math.round(opening.progress * 100)}%`}
+              </p>
+            )}
+            {data && <Details workId={workId} data={data} languageName={languageName} />}
+            {data && (
+              <BookRow
+                title={_('More by {{author}}', {
+                  author: data.card.author ?? '',
+                })}
+                cards={data.by_author}
+                onOpen={openBook}
+              />
+            )}
+            <BookRow title={_('You may also enjoy…')} cards={related} onOpen={openBook} />
+          </div>
+        </div>
+      )}
       <Toast />
     </div>
   );

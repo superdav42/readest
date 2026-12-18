@@ -84,6 +84,8 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   const [needsTap, setNeedsTap] = useState(false);
   /** Audio is playing (or was, and is paused) in this reader: the listener follows progress. */
   const [listening, setListening] = useState(false);
+  /** Audio plays now (or is paused): the "Ready to listen" offer stays hidden meanwhile. */
+  const [audioOn, setAudioOn] = useState(false);
   /** Closed with ×: hidden for this book until the page is reloaded. */
   const [dismissed, setDismissed] = useState(false);
   /** Speak is waiting for the book's background download (a big book opened by streaming). */
@@ -233,8 +235,13 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       const detail = event.detail as { bookKey?: string; state?: string };
       if (detail.bookKey && detail.bookKey !== bookKey) return;
       playback.current = detail.state ?? null;
+      // A chapter change can report a brief stop: the offer returns only if it lasts.
+      if (detail.state === 'stopped') {
+        setTimeout(() => playback.current === 'stopped' && setAudioOn(false), 2500);
+      }
       if (detail.state === 'playing') {
         played.current = true;
+        setAudioOn(true);
         setListening(true);
         setNeedsTap(false);
         // Narration reached the chapter the listener was waiting at.
@@ -401,7 +408,8 @@ const NarrationBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   }, [workId, lang, book?.hash, following, narrated, isWanted]);
 
   const waitingForDownload = preparing && !dismissed;
-  if (offer && !active && !waitingForDownload) {
+  // Not while audio already plays (a read-along voice of this text): it would offer what runs.
+  if (offer && !audioOn && !active && !waitingForDownload) {
     return (
       <div
         className='pointer-events-none absolute inset-x-0 z-20 flex justify-center px-3'

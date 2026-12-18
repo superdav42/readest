@@ -60,13 +60,34 @@ interface SyncMap {
   sections: { n: number; href: string; pars: SyncPar[] }[];
 }
 
+const SENTENCE_NUMBER = /^gai-s\d+-(\d+)$/;
+
+/**
+ * Each section's sentences in reading order. Voices grown track by track were published with a
+ * section's clips in build order (pipeline bug fixed 2026-12-17; published maps repaired), so
+ * playback started at the first clip listed, often chapters into the book. Copies saved on a
+ * device before the repair still have that order. Sentence ids number the text in order.
+ */
+export const syncInReadingOrder = (sync: SyncMap): SyncMap => {
+  const number = (par: SyncPar) => Number(SENTENCE_NUMBER.exec(par[0])?.[1] ?? Number.NaN);
+  for (const section of sync.sections ?? []) {
+    const pars = section.pars ?? [];
+    const numbers = pars.map(number);
+    if (!numbers.every(Number.isFinite)) continue;
+    if (numbers.some((n, i) => i > 0 && n < numbers[i - 1]!)) {
+      section.pars = [...pars].sort((a, b) => number(a) - number(b));
+    }
+  }
+  return sync;
+};
+
 /** A sync map: the copy saved on this device (voiceOffline) when there is one, else the library's. */
 export const fetchSyncMap = async (url: string): Promise<SyncMap> => {
   const saved = await savedText(url);
-  if (saved) return JSON.parse(saved) as SyncMap;
+  if (saved) return syncInReadingOrder(JSON.parse(saved) as SyncMap);
   const res = await fetch(url);
   if (!res.ok) throw new Error(`voice_sync_${res.status}`);
-  return (await res.json()) as SyncMap;
+  return syncInReadingOrder((await res.json()) as SyncMap);
 };
 
 export const libraryVoiceId = (key: string): string => `${LIBRARY_VOICE_PREFIX}${key}`;

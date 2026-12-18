@@ -1,13 +1,16 @@
 import posthog from 'posthog-js';
 import Stripe from 'stripe';
-import { loadStripe, Stripe as StripeClient } from '@stripe/stripe-js';
+// Modified 2026-12-17 for the Gutenberg AI fork (see MODIFICATIONS.md): the pure entry loads
+// Stripe.js only when checkout asks for it; the main entry injected it on every account page.
+import { loadStripe } from '@stripe/stripe-js/pure';
+import type { Stripe as StripeClient } from '@stripe/stripe-js';
 import { getAPIBaseUrl, isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getAccessToken } from '@/utils/access';
 import { StripeProductMetadata } from '@/types/payment';
 import { AvailablePlan, PlanType } from '@/types/quota';
 
-let stripePromise: Promise<StripeClient | null>;
+let stripePromise: Promise<StripeClient | null> | null = null;
 
 export const getStripe = () => {
   if (!stripePromise) {
@@ -15,7 +18,11 @@ export const getStripe = () => {
       process.env.NODE_ENV === 'production'
         ? process.env['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_BASE64']
         : process.env['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_DEV_BASE64'];
-    stripePromise = loadStripe(atob(publishableKey!));
+    // A failed load is not cached: the next checkout tries again.
+    stripePromise = loadStripe(atob(publishableKey!)).catch((error) => {
+      stripePromise = null;
+      throw error;
+    });
   }
   return stripePromise;
 };
