@@ -64,6 +64,18 @@ export const trackAtShare = (seconds: number[], share: number): number => {
 
 type Identity = { workId: number; lang: string };
 
+/** The library sentence (gai-s… span) at the reader's place: the last one read aloud. */
+const lastSentenceId = (view: unknown): string | null => {
+  try {
+    const range = (view as { lastLocation?: { range?: Range } }).lastLocation?.range;
+    const node = range?.startContainer;
+    const element = (node?.nodeType === 1 ? node : node?.parentElement) as Element | null;
+    return element?.closest('[id^="gai-s"]')?.id ?? null;
+  } catch {
+    return null;
+  }
+};
+
 export const identityOf = (bookKey: string): Identity | null => {
   const view = useReaderStore.getState().getView(bookKey);
   const metadata = view?.book?.metadata as
@@ -178,6 +190,10 @@ export const useVoiceOnDemand = (
       // the AI narration.
       const chosen = getChosenLibraryVoice(identity.workId, identity.lang);
       let narrationAsked = false;
+      // Where playback ran out: AI narration publishes a chapter still being made with the
+      // sentences narrated so far, so the rest of that chapter may follow before the next one.
+      const heard = useReaderStore.getState().getProgress(bookKey)?.index ?? detail.fromSection;
+      const lastSpoken = lastSentenceId(view);
       try {
         while (Date.now() - began < WAIT_GIVE_UP_MS) {
           const listing = await fetchWorkVoices(identity.workId, identity.lang, true);
@@ -197,10 +213,11 @@ export const useVoiceOnDemand = (
                 identity.workId,
                 identity.lang,
                 'readalong',
-                detail.fromSection,
+                detail.mode === 'end' ? heard : detail.fromSection,
               ).catch(() => null);
             }
-            ready = info.tracks.every((t) => t.ready !== false);
+            // Lists only the chapters narrated so far: finished when no longer progressive.
+            ready = !info.info?.progressive;
           } else {
             // Which track to ask for: the first not built when playback ran out; for a start
             // far ahead, the track at the same share of the book as the listener's section.
@@ -223,6 +240,19 @@ export const useVoiceOnDemand = (
           const voice = loaded;
           await voice.load().catch(() => undefined);
           if (voice.loaded) {
+            // The chapter that ran out has grown: carry on at its first new sentence.
+            if (detail.mode === 'end' && info.kind === 'ai' && lastSpoken) {
+              const ids = voice.sentenceIds(view.book, heard);
+              const at = ids.indexOf(lastSpoken);
+              const section = view.book.sections?.[heard];
+              if (at >= 0 && at < ids.length - 1 && section?.id) {
+                announce(false);
+                waiting.current = false;
+                await view.goTo(`${section.id}#${ids[at + 1]}`);
+                setTimeout(() => eventDispatcher.dispatch('tts-speak', { bookKey }), 600);
+                return;
+              }
+            }
             const forward = voice.findSection(view.book, detail.fromSection, 1);
             // 'end': carry on at the next timed section. 'jump': at the listener's own section
             // when it is timed; once the tracks asked for are built, at the nearest timed one.
