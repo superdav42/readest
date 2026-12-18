@@ -1,6 +1,9 @@
 import posthog from 'posthog-js';
 import Stripe from 'stripe';
-import { loadStripe, Stripe as StripeClient } from '@stripe/stripe-js';
+// Modified 2026-12-17 for the Gutenberg AI fork (see MODIFICATIONS.md): the pure entry loads
+// Stripe.js only when checkout asks for it; the main entry injected it on every account page.
+import { loadStripe } from '@stripe/stripe-js/pure';
+import type { Stripe as StripeClient } from '@stripe/stripe-js';
 import { getAPIBaseUrl, isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getAccessToken } from '@/utils/access';
