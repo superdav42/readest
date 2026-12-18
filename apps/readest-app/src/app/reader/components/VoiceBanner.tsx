@@ -120,6 +120,8 @@ const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   const [dismissed, setDismissed] = useState(false);
   /** The next part of a voice built as the listener goes is being made (useVoiceOnDemand). */
   const [preparingNext, setPreparingNext] = useState(false);
+  /** The part being prepared is AI narration (not a LibriVox recording). */
+  const [preparingAi, setPreparingAi] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
   const track = useRef(0);
   const switched = useRef(false);
@@ -142,8 +144,10 @@ const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       setWanted(readWanted());
     };
     const onPreparing = (event: CustomEvent) => {
-      const detail = event.detail as { bookKey?: string; preparing?: boolean };
-      if (detail.bookKey === bookKey) setPreparingNext(!!detail.preparing);
+      const detail = event.detail as { bookKey?: string; preparing?: boolean; ai?: boolean };
+      if (detail.bookKey !== bookKey) return;
+      setPreparingNext(!!detail.preparing);
+      setPreparingAi(!!detail.ai);
     };
     eventDispatcher.on(VOICE_REQUESTED_EVENT, onRequested);
     eventDispatcher.on(VOICE_PREPARING_EVENT, onPreparing);
@@ -334,7 +338,9 @@ const VoiceBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {
   const message = switching
     ? _('Opening the cleaned read-along…')
     : preparingNext
-      ? _('Preparing the next part of the recording…')
+      ? preparingAi
+        ? _('Preparing narration… it starts in a few seconds')
+        : _('Preparing the next part of the recording…')
       : playing
         ? _('Playing the original recording while the cleaned read-along is prepared')
         : source

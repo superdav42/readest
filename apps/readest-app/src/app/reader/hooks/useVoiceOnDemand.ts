@@ -38,6 +38,8 @@ export const pollDelay = (waited: number): number =>
   waited < 60_000 ? 3_000 : waited < 180_000 ? 6_000 : 10_000;
 /** Give up waiting after this long (the job may have failed or the queue is deep). */
 const WAIT_GIVE_UP_MS = 10 * 60_000;
+/** AI narration is published in growing parts (each about twice the last): wait longer. */
+const AI_WAIT_GIVE_UP_MS = 30 * 60_000;
 
 export const VOICE_WAIT_EVENT = 'voice-wait';
 export const VOICE_PREPARING_EVENT = 'voice-preparing';
@@ -181,21 +183,23 @@ export const useVoiceOnDemand = (
       const view = useReaderStore.getState().getView(bookKey);
       if (!identity || !view?.book) return;
       waiting.current = true;
-      const announce = (preparing: boolean) =>
-        eventDispatcher.dispatch(VOICE_PREPARING_EVENT, { bookKey, preparing });
-      announce(true);
-      const began = Date.now();
-      let loaded: LibraryVoice | null = null;
       // The voice the listener was playing: the chosen one, else the default recording, else
       // the AI narration.
       const chosen = getChosenLibraryVoice(identity.workId, identity.lang);
+      const ai = chosen?.startsWith('ai-') ?? false;
+      const announce = (preparing: boolean) =>
+        eventDispatcher.dispatch(VOICE_PREPARING_EVENT, { bookKey, preparing, ai });
+      announce(true);
+      const began = Date.now();
+      const giveUp = ai ? AI_WAIT_GIVE_UP_MS : WAIT_GIVE_UP_MS;
+      let loaded: LibraryVoice | null = null;
       let narrationAsked = false;
       // Where playback ran out: AI narration publishes a chapter still being made with the
       // sentences narrated so far, so the rest of that chapter may follow before the next one.
       const heard = useReaderStore.getState().getProgress(bookKey)?.index ?? detail.fromSection;
       const lastSpoken = lastSentenceId(view);
       try {
-        while (Date.now() - began < WAIT_GIVE_UP_MS) {
+        while (Date.now() - began < giveUp) {
           const listing = await fetchWorkVoices(identity.workId, identity.lang, true);
           const voices = listing?.voices ?? [];
           const info =
@@ -206,14 +210,16 @@ export const useVoiceOnDemand = (
           if (!info) break;
           let ready: boolean;
           if (info.kind === 'ai') {
-            // AI narration: its job narrates from the listener's chapter next (once).
-            if (!narrationAsked) {
+            // AI narration: a listener who started beyond it asks its job to narrate from there
+            // next (once). One who caught up waits: a redirect would restart the turn in
+            // progress at the chapter it is already narrating.
+            if (!narrationAsked && detail.mode === 'jump') {
               narrationAsked = true;
               await requestEdition(
                 identity.workId,
                 identity.lang,
                 'readalong',
-                detail.mode === 'end' ? heard : detail.fromSection,
+                detail.fromSection,
               ).catch(() => null);
             }
             // Lists only the chapters narrated so far: finished when no longer progressive.
