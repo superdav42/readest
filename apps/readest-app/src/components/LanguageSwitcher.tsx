@@ -49,7 +49,12 @@ export default function LanguageSwitcher({
   if (!getCatalogBase()) return null;
 
   const choose = async (code: string) => {
-    if (code === current) return;
+    // Same language as the interface: the open book can still be in another one (a book page
+    // opened with ?lang=es while the app is in English). Announce it so the reader switches.
+    if (code === current) {
+      await announceContentLanguage(code);
+      return;
+    }
     const { settings, setSettings, saveSettings, applyUILanguage } = useSettingsStore.getState();
     const locale = UI_LOCALE[code] ?? code;
     const previousDir = getDirFromLanguage(getContentLanguage());
