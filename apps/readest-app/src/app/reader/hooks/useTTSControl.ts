@@ -341,6 +341,16 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     let cancelled = false;
     const tryAdopt = async (): Promise<boolean> => {
       if (cancelled || isStartingTTSRef.current) return false;
+      // Gutenberg AI fork: a Play that opened the reader starts its own session while this
+      // waits for the view. Adopting the replaced session afterwards bound the player to a
+      // stopped controller: audio played, the player and highlight never moved.
+      if (
+        sessionController.terminated ||
+        ttsSessionManager.getSessionByHash(bookHash)?.controller !== sessionController ||
+        (ttsControllerRef.current && ttsControllerRef.current !== sessionController)
+      ) {
+        return true;
+      }
       const view = getView(bookKey);
       // A remount under the same key (back from another route) still holds the
       // previous, detached view until the new one opens: highlights drawn
