@@ -126,6 +126,15 @@ const isSameRange = (a: Range, b: Range) =>
   a.compareBoundaryPoints(Range.START_TO_START, b) === 0 &&
   a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
 
+// Gutenberg AI fork: the paginator lists a view as soon as its iframe exists, while it still
+// holds the initial about:blank document or the section is being parsed. Narration built on
+// that document finds none of its sentences, so the section was skipped (Play started in a
+// later story, or waited forever) and a re-attached session froze.
+export const isLoadedSectionDoc = (doc: Document | undefined): doc is Document =>
+  !!doc?.body &&
+  doc.readyState === 'complete' &&
+  (doc.URL !== 'about:blank' || doc.body.childElementCount > 0);
+
 // An engine that does not answer in time (a server that never replies, a
 // voice list that never loads) is unavailable for this session: one stuck
 // engine must not hold up the others, the player sheet, or the next start.
@@ -481,7 +490,12 @@ export class TTSController extends EventTarget {
     // the new view, preferring its rendered primary content.
     const contents = view.renderer.getContents();
     const primary = contents.find((x) => x.index === view.renderer.primaryIndex) ?? contents[0];
-    let doc = primary && (primary.index ?? 0) === sectionIndex ? primary.doc : undefined;
+    // Gutenberg AI fork: a view adopted right after the reader remounts is often still loading
+    // its section, its iframe holding an empty document with none of the narrated sentences.
+    let doc =
+      primary && (primary.index ?? 0) === sectionIndex && isLoadedSectionDoc(primary.doc)
+        ? primary.doc
+        : undefined;
     if (!doc) {
       const section = view.book.sections?.[sectionIndex];
       doc = section?.createDocument
@@ -849,10 +863,11 @@ export class TTSController extends EventTarget {
 
   // The rendered document for a section from ANY live view (the multiview
   // paginator keeps preloaded adjacent sections alive), not just the primary.
+  // Gutenberg AI fork: only once it has loaded (see isLoadedSectionDoc).
   #getLiveSectionDoc(sectionIndex: number): Document | undefined {
     if (!this.#attached) return undefined;
     const contents = this.view.renderer.getContents() as { doc?: Document; index?: number }[];
-    return contents.find((x) => x.index === sectionIndex && x.doc)?.doc;
+    return contents.find((x) => x.index === sectionIndex && isLoadedSectionDoc(x.doc))?.doc;
   }
 
   // A fresh section document replayed through the display transform pipeline
@@ -1029,7 +1044,18 @@ export class TTSController extends EventTarget {
     // it carries the display transforms and highlights anchor into it by
     // identity. Otherwise replay a fresh document through the same transform
     // pipeline so speech and highlight offsets match the displayed text.
-    const doc = this.#getLiveSectionDoc(sectionIndex) ?? (await this.#createSectionDoc(section));
+    const liveDoc = this.#getLiveSectionDoc(sectionIndex);
+    let doc = liveDoc ?? (await this.#createSectionDoc(section));
+    // Gutenberg AI fork: a live view can render only part of a section (a chunk of a long
+    // one); when narration finds none of its sentences there, read the whole section before
+    // declaring it unnarrated and skipping ahead (a first Play started a story too late).
+    let narration = this.narrationActive
+      ? await this.#loadNarrationSection(this.view, sectionIndex, doc)
+      : null;
+    if (this.narrationActive && !narration && liveDoc) {
+      doc = await this.#createSectionDoc(section);
+      narration = await this.#loadNarrationSection(this.view, sectionIndex, doc);
+    }
 
     // The section changed (or is initializing): any previous timeline maps a
     // dead document.
@@ -1047,7 +1073,6 @@ export class TTSController extends EventTarget {
     }
 
     if (this.narrationActive) {
-      const narration = await this.#loadNarrationSection(this.view, sectionIndex, doc);
       if (narration) {
         this.#mediaOverlaySection = narration;
         this.ttsMediaOverlayClient.setSection(narration);

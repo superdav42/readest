@@ -276,6 +276,10 @@ export const saveVoiceOffline = async (
   const wanted = new Set([info.sync_url, ...built.map((track) => track.href)]);
   const before = new Set(previous?.files ?? []);
   const kept = new Set<string>();
+  // Gutenberg AI fork: files of the previous save not looked at yet stay listed, so a save
+  // that finds them all present no longer leaves only the sync map in the manifest (the next
+  // Play then downloaded the whole recording again).
+  const visited = new Set<string>();
   const totalSeconds = built.reduce((sum, track) => sum + track.seconds, 0) || 1;
   const files = store();
   let doneSeconds = 0;
@@ -290,7 +294,7 @@ export const saveVoiceOffline = async (
       key: info.key,
       savedAt: Date.now(),
       listing: { ...listing, voices: [info] },
-      files: [...kept],
+      files: [...kept, ...[...before].filter((url) => wanted.has(url) && !visited.has(url))],
       bytes,
     };
     writeManifest(manifest);
@@ -302,10 +306,12 @@ export const saveVoiceOffline = async (
     bytes += await files.save(info.sync_url, () => undefined, signal);
     kept.add(info.sync_url);
   }
+  visited.add(info.sync_url);
   remember();
 
   for (const track of built) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    visited.add(track.href);
     if (before.has(track.href) && (await files.has(track.href))) {
       kept.add(track.href);
     } else {
@@ -324,6 +330,7 @@ export const saveVoiceOffline = async (
     onProgress(doneSeconds / totalSeconds, savedTracks);
   }
 
+  remember();
   // Files of an older build of this voice are no longer referenced.
   for (const url of before) {
     if (!wanted.has(url)) await files.remove(url).catch(() => undefined);
