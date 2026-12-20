@@ -10,6 +10,7 @@ import {
   IoOpenOutline,
 } from 'react-icons/io5';
 import { DOWNLOAD_READEST_URL } from '@/services/constants';
+import { APP_NAME, APP_URL } from '@/utils/appBrand';
 import { useTranslation, type TranslationFunc } from '@/hooks/useTranslation';
 import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
@@ -144,7 +145,7 @@ const ShareLanding = () => {
             <h1 className='text-base-content text-2xl font-semibold'>{heading}</h1>
             <p className='text-base-content/70 mt-2 text-sm'>{body}</p>
             <a
-              href={DOWNLOAD_READEST_URL}
+              href={APP_NAME === 'Readest' ? DOWNLOAD_READEST_URL : APP_URL}
               target='_blank'
               rel='noopener'
               className='btn btn-ghost btn-block mt-6'
@@ -303,7 +304,7 @@ const ShareLanding = () => {
                   <p className='text-base-content/60 mt-1 text-center text-xs sm:text-left'>
                     {_("Don't have Readest?")}{' '}
                     <a
-                      href={DOWNLOAD_READEST_URL}
+                      href={APP_NAME === 'Readest' ? DOWNLOAD_READEST_URL : APP_URL}
                       target='_blank'
                       rel='noopener'
                       className='text-primary font-medium hover:underline'

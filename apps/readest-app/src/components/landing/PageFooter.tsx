@@ -3,7 +3,10 @@
 // links the deployment (APP_NAME, APP_URL) instead of Readest.
 
 import React from 'react';
-import { APP_NAME, APP_TAGLINE, APP_URL } from '@/utils/appBrand';
+import { APP_NAME, APP_URL } from '@/utils/appBrand';
+
+/** A deployment's own tagline; without one the page's translated tagline is shown. */
+const CUSTOM_TAGLINE = process.env['NEXT_PUBLIC_APP_TAGLINE'];
 
 interface PageFooterProps {
   tagline: string;
@@ -20,6 +23,6 @@ export const PageFooter: React.FC<PageFooterProps> = ({ tagline }) => (
       {APP_NAME}
     </a>
     <span className='mx-1.5'>·</span>
-    <span>{APP_NAME === 'Readest' ? tagline : APP_TAGLINE}</span>
+    <span>{CUSTOM_TAGLINE || tagline}</span>
   </p>
 );

@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { IoAlertCircleOutline, IoBookOutline, IoOpenOutline } from 'react-icons/io5';
 import { DOWNLOAD_READEST_URL, READEST_WEB_BASE_URL } from '@/services/constants';
+import { APP_NAME, APP_URL } from '@/utils/appBrand';
 import { useTranslation } from '@/hooks/useTranslation';
 import { buildAnnotationAppUrl } from '@/utils/deeplink';
 import { BrandHeader } from '@/components/landing/BrandHeader';
@@ -129,7 +130,11 @@ const OpenAnnotationLanding = () => {
                 'The annotation link is missing required information. The original link may have been truncated.',
               )}
             </p>
-            <a href='https://readest.com' className='btn btn-ghost btn-block mt-6' rel='noopener'>
+            <a
+              href={APP_NAME === 'Readest' ? 'https://readest.com' : APP_URL}
+              className='btn btn-ghost btn-block mt-6'
+              rel='noopener'
+            >
               {_('Go to Readest')}
             </a>
           </div>
@@ -186,7 +191,7 @@ const OpenAnnotationLanding = () => {
           <p className='text-base-content/60 mt-3 text-center text-xs'>
             {_("Don't have Readest?")}{' '}
             <a
-              href={DOWNLOAD_READEST_URL}
+              href={APP_NAME === 'Readest' ? DOWNLOAD_READEST_URL : APP_URL}
               target='_blank'
               rel='noopener'
               className='text-primary font-medium hover:underline'
