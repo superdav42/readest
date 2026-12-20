@@ -19,7 +19,8 @@ export default function UpdateEmailPage() {
 
   useEffect(() => {
     if (!user) {
-      router.push('/login');
+      // There is no /login route (a 404 that fell back to the library): sign in, then return.
+      router.push('/auth?redirect=%2Fauth%2Fupdate');
     }
   }, [user, router]);
 
