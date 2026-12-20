@@ -46,7 +46,6 @@ export default function AuthPage() {
   const { isTrafficLightVisible } = useTrafficLightStore();
   const { settings, setSettings, saveSettings } = useSettingsStore();
   const [port, setPort] = useState<number | null>(null);
-  const [isMounted, setIsMounted] = useState(false);
   const isOAuthServerRunning = useRef(false);
   const useCustomeOAuth = useRef(false);
 
@@ -77,9 +76,10 @@ export default function AuthPage() {
   };
 
   const getWebRedirectTo = () => {
-    return process.env.NODE_ENV === 'production'
-      ? WEB_AUTH_CALLBACK
-      : `${window.location.origin}/auth/callback`;
+    if (process.env.NODE_ENV === 'production' || typeof window === 'undefined') {
+      return WEB_AUTH_CALLBACK;
+    }
+    return `${window.location.origin}/auth/callback`;
   };
 
   const tauriSignInApple = async () => {
@@ -296,14 +296,6 @@ export default function AuthPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
-
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  if (!isMounted) {
-    return null;
-  }
 
   // For tauri app development, use a custom OAuth server to handle the OAuth callback
   // For tauri app production, use deeplink to handle the OAuth callback

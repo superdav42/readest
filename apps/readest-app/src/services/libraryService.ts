@@ -1,6 +1,7 @@
 import { FileSystem, SaveLibraryBooksOptions } from '@/types/system';
 import { Book } from '@/types/book';
 import { getLibraryFilename } from '@/utils/book';
+import { cleanMarcTitle, hasMarcCode } from '@/utils/marcTitle';
 import { safeLoadJSON, safeSaveJSON } from './persistence';
 
 const COVER_CONCURRENCY = 20;
@@ -15,6 +16,29 @@ async function processInBatches<T>(
   }
 }
 
+/**
+ * Gutenberg AI fork: books added from the catalog feed before its titles were cleaned keep a MARC
+ * subfield code ("The silent Baltic : $b or, ..."). Clean it once, bumping the metadata clock so
+ * the fix syncs; titles without a code are left untouched. True when a book changed.
+ */
+export function repairMarcTitles(books: Book[]): boolean {
+  let changed = false;
+  const now = Date.now();
+  for (const book of books) {
+    const metaTitle = book.metadata?.title;
+    const titleHas = typeof book.title === 'string' && hasMarcCode(book.title);
+    const metaHas = typeof metaTitle === 'string' && hasMarcCode(metaTitle);
+    if (!titleHas && !metaHas) continue;
+    if (titleHas) book.title = cleanMarcTitle(book.title);
+    if (metaHas && book.metadata)
+      book.metadata = { ...book.metadata, title: cleanMarcTitle(metaTitle) };
+    book.updatedAt = now;
+    book.metadataUpdatedAt = now;
+    changed = true;
+  }
+  return changed;
+}
+
 export async function loadLibraryBooks(
   fs: FileSystem,
   generateCoverImageUrl: (book: Book) => Promise<string>,
@@ -26,6 +50,7 @@ export async function loadLibraryBooks(
   }
 
   const books = await safeLoadJSON<Book[]>(fs, libraryFilename, 'Books', []);
+  if (repairMarcTitles(books)) await saveLibraryBooks(fs, books);
 
   await processInBatches(books, COVER_CONCURRENCY, async (book) => {
     book.coverImageUrl = await generateCoverImageUrl(book);
