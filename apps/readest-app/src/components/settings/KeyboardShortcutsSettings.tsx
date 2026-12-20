@@ -19,7 +19,6 @@ import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { isMacPlatform } from '@/services/environment';
 import { isIndependentDeployment } from '@/utils/appBrand';
-import { brandText } from '@/utils/brandText';
 import {
   formatKeyForDisplay,
   getShortcutFromKeyboardEvent,
@@ -243,9 +242,7 @@ const KeyboardShortcutsSettings: React.FC<KeyboardShortcutsSettingsProps> = ({ o
       <SubPageHeader
         parentLabel={_('Behavior')}
         currentLabel={_('Keyboard Shortcuts')}
-        description={brandText(
-          _('Choose the keyboard keys or mouse buttons that control Readest.'),
-        )}
+        description={_('Choose the keyboard keys or mouse buttons that control Readest.')}
         onBack={onBack}
         rightSlot={
           <button
