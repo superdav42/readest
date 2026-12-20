@@ -141,7 +141,48 @@ export interface FoliateView extends HTMLElement {
   renderer: Renderer;
 }
 
+const isCfiSkip = (node: Node): node is Element =>
+  node.nodeType === Node.ELEMENT_NODE && (node as Element).hasAttribute('cfi-skip');
+
+/**
+ * A range that starts at (wrapper, i) inside a cfi-skip wrapper (the scroll
+ * wrapper around a table, see utils/scrollable.ts) cannot be written as a CFI:
+ * the wrapper has no CFI step, so epubcfi.js drops it and writes the wrapper's
+ * parent element instead, which is read back as the parent's start. When the
+ * parent began pages earlier (a title page whose table moved to a later column),
+ * reopening the book went back to that earlier page (#228). Start the range on
+ * the wrapper's child at that offset, which does have a CFI step.
+ */
+export const startOutsideCfiSkip = (range: Range): Range => {
+  let node: Node = range.startContainer;
+  let offset = range.startOffset;
+  if (!isCfiSkip(node)) return range;
+  while (isCfiSkip(node)) {
+    let child: Node | null = node.childNodes[offset] ?? null;
+    while (
+      child &&
+      child.nodeType !== Node.ELEMENT_NODE &&
+      child.nodeType !== Node.TEXT_NODE &&
+      child.nodeType !== Node.CDATA_SECTION_NODE
+    ) {
+      child = child.nextSibling;
+    }
+    if (!child) return range;
+    node = child;
+    offset = 0;
+  }
+  const normalized = range.cloneRange();
+  normalized.setStart(node, 0);
+  return normalized;
+};
+
 export const wrappedFoliateView = (originalView: FoliateView): FoliateView => {
+  if (typeof originalView.getCFI === 'function') {
+    const originalGetCFI = originalView.getCFI.bind(originalView);
+    originalView.getCFI = (index: number, range?: Range) =>
+      originalGetCFI(index, range ? startOutsideCfiSkip(range) : range);
+  }
+
   const originalAddAnnotation = originalView.addAnnotation.bind(originalView);
   originalView.addAnnotation = (note: BookNote, remove = false) => {
     // transform BookNote to foliate annotation
