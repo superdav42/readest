@@ -17,14 +17,16 @@ async function processInBatches<T>(
 }
 
 /**
- * Gutenberg AI fork: books added from the catalog feed before its titles were cleaned keep a MARC
- * subfield code ("The silent Baltic : $b or, ..."). Clean it once, bumping the metadata clock so
- * the fix syncs; titles without a code are left untouched. True when a book changed.
+ * Gutenberg AI fork: Project Gutenberg books added from the catalog feed before its titles were
+ * cleaned keep the MARC subtitle code ("The silent Baltic : $b or, ..."). Clean it once, bumping
+ * the metadata clock so the fix syncs (not updatedAt, the Date Read sort key). Only books
+ * identified as Project Gutenberg ones; other titles are left untouched. True when a book changed.
  */
 export function repairMarcTitles(books: Book[]): boolean {
   let changed = false;
   const now = Date.now();
   for (const book of books) {
+    if (!/gutenberg/i.test(String(book.metadata?.identifier ?? ''))) continue;
     const metaTitle = book.metadata?.title;
     const titleHas = typeof book.title === 'string' && hasMarcCode(book.title);
     const metaHas = typeof metaTitle === 'string' && hasMarcCode(metaTitle);
@@ -32,7 +34,6 @@ export function repairMarcTitles(books: Book[]): boolean {
     if (titleHas) book.title = cleanMarcTitle(book.title);
     if (metaHas && book.metadata)
       book.metadata = { ...book.metadata, title: cleanMarcTitle(metaTitle) };
-    book.updatedAt = now;
     book.metadataUpdatedAt = now;
     changed = true;
   }
@@ -50,7 +51,13 @@ export async function loadLibraryBooks(
   }
 
   const books = await safeLoadJSON<Book[]>(fs, libraryFilename, 'Books', []);
-  if (repairMarcTitles(books)) await saveLibraryBooks(fs, books);
+  // Best effort: a failed write must not stop the library loading; the repaired rows are saved
+  // with the next successful save.
+  if (repairMarcTitles(books)) {
+    await saveLibraryBooks(fs, books).catch((error) =>
+      console.warn('[library] title repair not saved yet', error),
+    );
+  }
 
   await processInBatches(books, COVER_CONCURRENCY, async (book) => {
     book.coverImageUrl = await generateCoverImageUrl(book);

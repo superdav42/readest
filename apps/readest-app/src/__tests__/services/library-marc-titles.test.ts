@@ -10,7 +10,7 @@ const book = (title: string): Book =>
     title,
     author: '',
     format: 'EPUB',
-    metadata: { title },
+    metadata: { title, identifier: 'urn:gutenberg-ai:16' },
     createdAt: 1,
     updatedAt: 1,
   }) as unknown as Book;
@@ -24,6 +24,9 @@ describe('MARC subfield codes in library titles', () => {
       'Max Havelaar; or, the coffee auctions',
     );
     expect(cleanMarcTitle('Price $5 book')).toBe('Price $5 book');
+    expect(cleanMarcTitle('Titre : sous-titre')).toBe('Titre : sous-titre');
+    expect(cleanMarcTitle('Understanding $a and $c')).toBe('Understanding $a and $c');
+    expect(cleanMarcTitle('A : $b$b B')).toBe('A: B');
   });
 
   it('repairs affected books once and leaves others alone', () => {
@@ -33,7 +36,15 @@ describe('MARC subfield codes in library titles', () => {
     expect(bad.title).toBe('Peter Pan: [Peter and Wendy]');
     expect(bad.metadata?.title).toBe('Peter Pan: [Peter and Wendy]');
     expect(bad.metadataUpdatedAt).toBeGreaterThan(1);
-    expect(good.updatedAt).toBe(1);
+    expect(bad.updatedAt).toBe(1);
+    expect(good.metadataUpdatedAt).toBeUndefined();
     expect(repairMarcTitles([bad, good])).toBe(false);
+  });
+
+  it('leaves books that are not from Project Gutenberg alone', () => {
+    const other = book('Notes : $b draft');
+    other.metadata = { ...other.metadata, identifier: 'isbn:123' } as Book['metadata'];
+    expect(repairMarcTitles([other])).toBe(false);
+    expect(other.title).toBe('Notes : $b draft');
   });
 });
