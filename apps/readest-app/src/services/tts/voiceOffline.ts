@@ -249,6 +249,9 @@ const requestPersistence = async (): Promise<void> => {
   }
 };
 
+/** Gutenberg AI fork: voices removed while a background save of them runs (that save stops). */
+const removedVoices = new Set<string>();
+
 /** Tracks from the one being heard to the end, then the earlier ones. */
 export const downloadOrder = <T>(tracks: T[], startTrack: number): T[] => {
   const start = Math.min(Math.max(Math.trunc(startTrack) || 0, 0), tracks.length);
@@ -286,7 +289,10 @@ export const saveVoiceOffline = async (
   let savedTracks = 0;
   let bytes = previous?.bytes ?? 0;
 
+  removedVoices.delete(id);
   const remember = () => {
+    // Removed while saving: stop, and never write the entry back.
+    if (removedVoices.has(id)) throw new DOMException('aborted', 'AbortError');
     const manifest = readManifest();
     manifest[id] = {
       workId: listing.work_id,
@@ -315,12 +321,18 @@ export const saveVoiceOffline = async (
     if (before.has(track.href) && (await files.has(track.href))) {
       kept.add(track.href);
     } else {
-      bytes += await files.save(
-        track.href,
-        (fraction) =>
-          onProgress((doneSeconds + fraction * track.seconds) / totalSeconds, savedTracks),
-        signal,
-      );
+      try {
+        bytes += await files.save(
+          track.href,
+          (fraction) =>
+            onProgress((doneSeconds + fraction * track.seconds) / totalSeconds, savedTracks),
+          signal,
+        );
+      } catch (error) {
+        // The failed track is visited and not kept: drop it from the manifest.
+        if (!removedVoices.has(id)) remember();
+        throw error;
+      }
       kept.add(track.href);
       // After every track, so an interrupted save resumes where it stopped.
       remember();
@@ -401,6 +413,7 @@ export const removeVoiceOffline = async (
 ): Promise<void> => {
   const manifest = readManifest();
   const id = manifestKey(workId, lang, key);
+  if (activeDownloads.has(id)) removedVoices.add(id);
   const entry = manifest[id];
   if (!entry) return;
   for (const url of entry.files)

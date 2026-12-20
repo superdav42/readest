@@ -987,7 +987,7 @@ export class TTSController extends EventTarget {
   // carry the current page's proportional offset into the first audio chunk.
   startFromRange(range: Range): string | undefined {
     const tts = this.#getTts();
-    const ssml = tts?.from(range);
+    const ssml = tts?.from(this.#anchorInTTSDoc(range));
     if (
       this.ttsClient.getCapabilities().textHighlight === false &&
       tts &&
@@ -997,6 +997,24 @@ export class TTSController extends EventTarget {
       if (position !== null) this.ttsClient.setNextChunkPosition?.(position);
     }
     return ssml;
+  }
+
+  // Gutenberg AI fork: narration can read a fresh copy of the section rather than the rendered
+  // page (still loading, or showing only part of the section). A range from the rendered page
+  // of the same section is carried over through its CFI, so playback starts where it was asked
+  // to, not at the section start. Ranges from another section are left as they are.
+  #anchorInTTSDoc(range: Range): Range {
+    const doc = this.#ttsDoc;
+    const rangeDoc = range.startContainer.ownerDocument;
+    if (!doc || !rangeDoc || rangeDoc === doc || !this.#attached) return range;
+    const contents = this.view.renderer.getContents() as { doc?: Document; index?: number }[];
+    const index = contents.find((x) => x.doc === rangeDoc)?.index;
+    if (index === undefined || index !== this.#ttsSectionIndex) return range;
+    try {
+      return this.view.resolveCFI(this.view.getCFI(index, range)).anchor(doc) ?? range;
+    } catch {
+      return range;
+    }
   }
 
   async #initTTSForSection(sectionIndex: number): Promise<boolean> {
