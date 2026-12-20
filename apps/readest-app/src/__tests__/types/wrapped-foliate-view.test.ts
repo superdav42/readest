@@ -34,3 +34,30 @@ describe('wrappedFoliateView goTo events', () => {
     expect(order).toEqual(['start', 'end']);
   });
 });
+
+describe('wrappedFoliateView getCFI', () => {
+  // #228: a page that starts at a table's cfi-skip scroll wrapper was saved as
+  // the wrapper's parent, which reopens at the parent's (earlier) start.
+  it('starts a range at a cfi-skip wrapper on the wrapped table', () => {
+    document.body.innerHTML =
+      '<div class="blk"><div class="scroll-wrapper" cfi-skip=""><!-- c --><table><tr><td>Ruskin House</td></tr></table></div></div>';
+    const wrapper = document.querySelector('.scroll-wrapper')!;
+    const table = document.querySelector('table')!;
+    const range = document.createRange();
+    range.setStart(wrapper, 0);
+    range.setEnd(table.querySelector('td')!.firstChild!, 6);
+
+    let seen: Range | undefined;
+    const view = makeFakeView(() => Promise.resolve());
+    view.getCFI = (_index: number, r?: Range) => {
+      seen = r;
+      return 'cfi';
+    };
+    wrappedFoliateView(view).getCFI(0, range);
+
+    expect(seen?.startContainer).toBe(table);
+    expect(seen?.startOffset).toBe(0);
+    expect(seen?.endOffset).toBe(6);
+    expect(range.startContainer).toBe(wrapper); // the caller's range is untouched
+  });
+});
