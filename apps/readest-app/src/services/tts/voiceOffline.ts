@@ -249,6 +249,9 @@ const requestPersistence = async (): Promise<void> => {
   }
 };
 
+/** Gutenberg AI fork: voices removed while a background save of them runs (that save stops). */
+const removedVoices = new Set<string>();
+
 /** Tracks from the one being heard to the end, then the earlier ones. */
 export const downloadOrder = <T>(tracks: T[], startTrack: number): T[] => {
   const start = Math.min(Math.max(Math.trunc(startTrack) || 0, 0), tracks.length);
@@ -276,13 +279,35 @@ export const saveVoiceOffline = async (
   const wanted = new Set([info.sync_url, ...built.map((track) => track.href)]);
   const before = new Set(previous?.files ?? []);
   const kept = new Set<string>();
+  // Gutenberg AI fork: files of the previous save not looked at yet stay listed, so a save
+  // that finds them all present no longer leaves only the sync map in the manifest (the next
+  // Play then downloaded the whole recording again).
+  const visited = new Set<string>();
   const totalSeconds = built.reduce((sum, track) => sum + track.seconds, 0) || 1;
   const files = store();
   let doneSeconds = 0;
   let savedTracks = 0;
   let bytes = previous?.bytes ?? 0;
 
+  // One file: a failed native download leaves a partial file no manifest lists, and a file
+  // that lands after the voice was removed is not kept either.
+  const saveFile = async (url: string, progress: (fraction: number) => void) => {
+    let size: number;
+    try {
+      size = await files.save(url, progress, signal);
+    } catch (error) {
+      await files.remove(url).catch(() => undefined);
+      throw error;
+    }
+    if (removedVoices.has(id)) {
+      await files.remove(url).catch(() => undefined);
+      throw new DOMException('aborted', 'AbortError');
+    }
+    return size;
+  };
   const remember = () => {
+    // Removed while saving: stop, and never write the entry back.
+    if (removedVoices.has(id)) throw new DOMException('aborted', 'AbortError');
     const manifest = readManifest();
     manifest[id] = {
       workId: listing.work_id,
@@ -290,7 +315,7 @@ export const saveVoiceOffline = async (
       key: info.key,
       savedAt: Date.now(),
       listing: { ...listing, voices: [info] },
-      files: [...kept],
+      files: [...kept, ...[...before].filter((url) => wanted.has(url) && !visited.has(url))],
       bytes,
     };
     writeManifest(manifest);
@@ -299,22 +324,27 @@ export const saveVoiceOffline = async (
   if (before.has(info.sync_url) && (await files.has(info.sync_url))) {
     kept.add(info.sync_url);
   } else {
-    bytes += await files.save(info.sync_url, () => undefined, signal);
+    bytes += await saveFile(info.sync_url, () => undefined);
     kept.add(info.sync_url);
   }
+  visited.add(info.sync_url);
   remember();
 
   for (const track of built) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    visited.add(track.href);
     if (before.has(track.href) && (await files.has(track.href))) {
       kept.add(track.href);
     } else {
-      bytes += await files.save(
-        track.href,
-        (fraction) =>
+      try {
+        bytes += await saveFile(track.href, (fraction) =>
           onProgress((doneSeconds + fraction * track.seconds) / totalSeconds, savedTracks),
-        signal,
-      );
+        );
+      } catch (error) {
+        // The failed track is visited and not kept: drop it from the manifest.
+        if (!removedVoices.has(id)) remember();
+        throw error;
+      }
       kept.add(track.href);
       // After every track, so an interrupted save resumes where it stopped.
       remember();
@@ -324,6 +354,7 @@ export const saveVoiceOffline = async (
     onProgress(doneSeconds / totalSeconds, savedTracks);
   }
 
+  remember();
   // Files of an older build of this voice are no longer referenced.
   for (const url of before) {
     if (!wanted.has(url)) await files.remove(url).catch(() => undefined);
@@ -357,6 +388,8 @@ export const startVoiceDownload = (
   const running = activeDownloads.get(id);
   if (running) return running.promise;
   const entry: ActiveDownload = { listing, info, dirty: false, promise: Promise.resolve() };
+  // The removal mark lasts for the whole job (every pass), and only for it.
+  removedVoices.delete(id);
   activeDownloads.set(id, entry);
   entry.promise = (async () => {
     try {
@@ -368,6 +401,7 @@ export const startVoiceDownload = (
       console.warn('Voice offline: the background download stopped', error);
     } finally {
       activeDownloads.delete(id);
+      removedVoices.delete(id);
     }
   })();
   return entry.promise;
@@ -394,6 +428,7 @@ export const removeVoiceOffline = async (
 ): Promise<void> => {
   const manifest = readManifest();
   const id = manifestKey(workId, lang, key);
+  if (activeDownloads.has(id)) removedVoices.add(id);
   const entry = manifest[id];
   if (!entry) return;
   for (const url of entry.files)

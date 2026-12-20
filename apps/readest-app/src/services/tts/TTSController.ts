@@ -126,6 +126,15 @@ const isSameRange = (a: Range, b: Range) =>
   a.compareBoundaryPoints(Range.START_TO_START, b) === 0 &&
   a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
 
+// Gutenberg AI fork: the paginator lists a view as soon as its iframe exists, while it still
+// holds the initial about:blank document or the section is being parsed. Narration built on
+// that document finds none of its sentences, so the section was skipped (Play started in a
+// later story, or waited forever) and a re-attached session froze.
+export const isLoadedSectionDoc = (doc: Document | undefined): doc is Document =>
+  !!doc?.body &&
+  doc.readyState === 'complete' &&
+  (doc.URL !== 'about:blank' || doc.body.childElementCount > 0);
+
 // An engine that does not answer in time (a server that never replies, a
 // voice list that never loads) is unavailable for this session: one stuck
 // engine must not hold up the others, the player sheet, or the next start.
@@ -481,7 +490,12 @@ export class TTSController extends EventTarget {
     // the new view, preferring its rendered primary content.
     const contents = view.renderer.getContents();
     const primary = contents.find((x) => x.index === view.renderer.primaryIndex) ?? contents[0];
-    let doc = primary && (primary.index ?? 0) === sectionIndex ? primary.doc : undefined;
+    // Gutenberg AI fork: a view adopted right after the reader remounts is often still loading
+    // its section, its iframe holding an empty document with none of the narrated sentences.
+    let doc =
+      primary && (primary.index ?? 0) === sectionIndex && isLoadedSectionDoc(primary.doc)
+        ? primary.doc
+        : undefined;
     if (!doc) {
       const section = view.book.sections?.[sectionIndex];
       doc = section?.createDocument
@@ -849,10 +863,11 @@ export class TTSController extends EventTarget {
 
   // The rendered document for a section from ANY live view (the multiview
   // paginator keeps preloaded adjacent sections alive), not just the primary.
+  // Gutenberg AI fork: only once it has loaded (see isLoadedSectionDoc).
   #getLiveSectionDoc(sectionIndex: number): Document | undefined {
     if (!this.#attached) return undefined;
     const contents = this.view.renderer.getContents() as { doc?: Document; index?: number }[];
-    return contents.find((x) => x.index === sectionIndex && x.doc)?.doc;
+    return contents.find((x) => x.index === sectionIndex && isLoadedSectionDoc(x.doc))?.doc;
   }
 
   // A fresh section document replayed through the display transform pipeline
@@ -972,7 +987,7 @@ export class TTSController extends EventTarget {
   // carry the current page's proportional offset into the first audio chunk.
   startFromRange(range: Range): string | undefined {
     const tts = this.#getTts();
-    const ssml = tts?.from(range);
+    const ssml = tts?.from(this.#anchorInTTSDoc(range));
     if (
       this.ttsClient.getCapabilities().textHighlight === false &&
       tts &&
@@ -982,6 +997,24 @@ export class TTSController extends EventTarget {
       if (position !== null) this.ttsClient.setNextChunkPosition?.(position);
     }
     return ssml;
+  }
+
+  // Gutenberg AI fork: narration reads a fresh copy of the section while the rendered page is
+  // still loading (isLoadedSectionDoc). A range from the rendered page
+  // of the same section is carried over through its CFI, so playback starts where it was asked
+  // to, not at the section start. Ranges from another section are left as they are.
+  #anchorInTTSDoc(range: Range): Range {
+    const doc = this.#ttsDoc;
+    const rangeDoc = range.startContainer.ownerDocument;
+    if (!doc || !rangeDoc || rangeDoc === doc || !this.#attached) return range;
+    const contents = this.view.renderer.getContents() as { doc?: Document; index?: number }[];
+    const index = contents.find((x) => x.doc === rangeDoc)?.index;
+    if (index === undefined || index !== this.#ttsSectionIndex) return range;
+    try {
+      return this.view.resolveCFI(this.view.getCFI(index, range)).anchor(doc) ?? range;
+    } catch {
+      return range;
+    }
   }
 
   async #initTTSForSection(sectionIndex: number): Promise<boolean> {
@@ -1103,10 +1136,23 @@ export class TTSController extends EventTarget {
     this.#sectionTimeline = null;
     this.#timelineSectionIndex = -1;
     this.#currentSentenceIndex = -1;
+    // Gutenberg AI fork: the old source may have read a fresh copy of the section (its page was
+    // still loading) and the new one the rendered page: carry the position by CFI.
+    let cfi: string | null = null;
+    try {
+      cfi = lastRange ? this.view.getCFI(sectionIndex, lastRange) : null;
+    } catch {
+      cfi = null;
+    }
     if (!(await this.#initTTSForSection(sectionIndex))) return;
     if (!lastRange) return;
     try {
-      this.#getTts()?.from(lastRange);
+      const doc = this.#ttsDoc;
+      const anchored =
+        cfi && doc && this.#ttsSectionIndex === sectionIndex
+          ? this.view.resolveCFI(cfi).anchor(doc)
+          : null;
+      this.#getTts()?.from(anchored ?? lastRange);
     } catch (err) {
       console.warn('[TTS] could not carry position across the voice change', err);
     }
