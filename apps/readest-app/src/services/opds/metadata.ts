@@ -5,6 +5,7 @@ import { SYMBOL } from '@/types/opds';
 import { getOPDSDescriptionHtml } from '@/app/opds/utils/opdsContent';
 import { formatAuthors, formatTitle, getPrimaryLanguage } from '@/utils/book';
 import { normalizeMetadataIsbn } from '@/utils/isbn';
+import { cleanMarcTitle } from '@/utils/marcTitle';
 
 /**
  * BookMetadata subset an OPDS entry can provide. Mirrors MarkdownMetadata's
@@ -106,7 +107,9 @@ export const applyOPDSMetadata = (book: Book, opdsMetadata: OPDSBookMetadata): v
     book.primaryLanguage = getPrimaryLanguage(metadata.language);
   }
   if (opdsMetadata.title) {
-    book.title = formatTitle(metadata.title);
+    // Gutenberg AI fork: no MARC subfield code from a catalogue title ("Peter Pan : $b ...").
+    if (typeof metadata.title === 'string') metadata.title = cleanMarcTitle(metadata.title);
+    book.title = cleanMarcTitle(formatTitle(metadata.title));
   }
   if (opdsMetadata.author) {
     book.author = formatAuthors(metadata.author, book.primaryLanguage);
