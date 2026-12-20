@@ -1136,10 +1136,23 @@ export class TTSController extends EventTarget {
     this.#sectionTimeline = null;
     this.#timelineSectionIndex = -1;
     this.#currentSentenceIndex = -1;
+    // Gutenberg AI fork: the old source may have read a fresh copy of the section (its page was
+    // still loading) and the new one the rendered page: carry the position by CFI.
+    let cfi: string | null = null;
+    try {
+      cfi = lastRange ? this.view.getCFI(sectionIndex, lastRange) : null;
+    } catch {
+      cfi = null;
+    }
     if (!(await this.#initTTSForSection(sectionIndex))) return;
     if (!lastRange) return;
     try {
-      this.#getTts()?.from(lastRange);
+      const doc = this.#ttsDoc;
+      const anchored =
+        cfi && doc && this.#ttsSectionIndex === sectionIndex
+          ? this.view.resolveCFI(cfi).anchor(doc)
+          : null;
+      this.#getTts()?.from(anchored ?? lastRange);
     } catch (err) {
       console.warn('[TTS] could not carry position across the voice change', err);
     }
