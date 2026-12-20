@@ -999,8 +999,8 @@ export class TTSController extends EventTarget {
     return ssml;
   }
 
-  // Gutenberg AI fork: narration can read a fresh copy of the section rather than the rendered
-  // page (still loading, or showing only part of the section). A range from the rendered page
+  // Gutenberg AI fork: narration reads a fresh copy of the section while the rendered page is
+  // still loading (isLoadedSectionDoc). A range from the rendered page
   // of the same section is carried over through its CFI, so playback starts where it was asked
   // to, not at the section start. Ranges from another section are left as they are.
   #anchorInTTSDoc(range: Range): Range {
@@ -1062,18 +1062,7 @@ export class TTSController extends EventTarget {
     // it carries the display transforms and highlights anchor into it by
     // identity. Otherwise replay a fresh document through the same transform
     // pipeline so speech and highlight offsets match the displayed text.
-    const liveDoc = this.#getLiveSectionDoc(sectionIndex);
-    let doc = liveDoc ?? (await this.#createSectionDoc(section));
-    // Gutenberg AI fork: a live view can render only part of a section (a chunk of a long
-    // one); when narration finds none of its sentences there, read the whole section before
-    // declaring it unnarrated and skipping ahead (a first Play started a story too late).
-    let narration = this.narrationActive
-      ? await this.#loadNarrationSection(this.view, sectionIndex, doc)
-      : null;
-    if (this.narrationActive && !narration && liveDoc) {
-      doc = await this.#createSectionDoc(section);
-      narration = await this.#loadNarrationSection(this.view, sectionIndex, doc);
-    }
+    const doc = this.#getLiveSectionDoc(sectionIndex) ?? (await this.#createSectionDoc(section));
 
     // The section changed (or is initializing): any previous timeline maps a
     // dead document.
@@ -1091,6 +1080,7 @@ export class TTSController extends EventTarget {
     }
 
     if (this.narrationActive) {
+      const narration = await this.#loadNarrationSection(this.view, sectionIndex, doc);
       if (narration) {
         this.#mediaOverlaySection = narration;
         this.ttsMediaOverlayClient.setSection(narration);

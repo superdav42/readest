@@ -289,7 +289,22 @@ export const saveVoiceOffline = async (
   let savedTracks = 0;
   let bytes = previous?.bytes ?? 0;
 
-  removedVoices.delete(id);
+  // One file: a failed native download leaves a partial file no manifest lists, and a file
+  // that lands after the voice was removed is not kept either.
+  const saveFile = async (url: string, progress: (fraction: number) => void) => {
+    let size: number;
+    try {
+      size = await files.save(url, progress, signal);
+    } catch (error) {
+      await files.remove(url).catch(() => undefined);
+      throw error;
+    }
+    if (removedVoices.has(id)) {
+      await files.remove(url).catch(() => undefined);
+      throw new DOMException('aborted', 'AbortError');
+    }
+    return size;
+  };
   const remember = () => {
     // Removed while saving: stop, and never write the entry back.
     if (removedVoices.has(id)) throw new DOMException('aborted', 'AbortError');
@@ -309,7 +324,7 @@ export const saveVoiceOffline = async (
   if (before.has(info.sync_url) && (await files.has(info.sync_url))) {
     kept.add(info.sync_url);
   } else {
-    bytes += await files.save(info.sync_url, () => undefined, signal);
+    bytes += await saveFile(info.sync_url, () => undefined);
     kept.add(info.sync_url);
   }
   visited.add(info.sync_url);
@@ -322,11 +337,8 @@ export const saveVoiceOffline = async (
       kept.add(track.href);
     } else {
       try {
-        bytes += await files.save(
-          track.href,
-          (fraction) =>
-            onProgress((doneSeconds + fraction * track.seconds) / totalSeconds, savedTracks),
-          signal,
+        bytes += await saveFile(track.href, (fraction) =>
+          onProgress((doneSeconds + fraction * track.seconds) / totalSeconds, savedTracks),
         );
       } catch (error) {
         // The failed track is visited and not kept: drop it from the manifest.
@@ -376,6 +388,8 @@ export const startVoiceDownload = (
   const running = activeDownloads.get(id);
   if (running) return running.promise;
   const entry: ActiveDownload = { listing, info, dirty: false, promise: Promise.resolve() };
+  // The removal mark lasts for the whole job (every pass), and only for it.
+  removedVoices.delete(id);
   activeDownloads.set(id, entry);
   entry.promise = (async () => {
     try {
@@ -387,6 +401,7 @@ export const startVoiceDownload = (
       console.warn('Voice offline: the background download stopped', error);
     } finally {
       activeDownloads.delete(id);
+      removedVoices.delete(id);
     }
   })();
   return entry.promise;
