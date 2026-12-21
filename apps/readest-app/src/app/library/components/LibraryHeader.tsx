@@ -1,6 +1,6 @@
-// Modified 2026-11-03 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
+// Modified 2026-12-20 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import clsx from 'clsx';
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { useMediaQuery } from 'react-responsive';
 import { FaChevronDown, FaSearch } from 'react-icons/fa';
 import { MdManageSearch } from 'react-icons/md';
@@ -90,6 +90,11 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
     onSearchQueryChange(e.target.value);
   };
 
+  // Phones: while searching, the field takes the whole header row; the trailing
+  // actions return once the field is empty and loses the focus.
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const isSearchExpanded = isNarrow && !isSelectMode && (isSearchFocused || !!searchQuery);
+
   const windowButtonVisible = appService?.hasWindowBar && !isTrafficLightVisible;
   const currentBooksCount = currentBookshelf.length;
 
@@ -156,6 +161,8 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                     : _('Search Books...')
               }
               onChange={handleSearchChange}
+              onFocus={() => setIsSearchFocused(true)}
+              onBlur={() => setIsSearchFocused(false)}
               spellCheck='false'
               className={clsx(
                 'window-drag-input search-input input h-9 w-full rounded-full pe-12 ps-10 sm:h-7 sm:pe-[30%]',
@@ -201,6 +208,8 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             {searchQuery && (
               <button
                 type='button'
+                // Keep the focus (and the phone keyboard) in the field.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onSearchQueryChange('')}
                 className='text-base-content/40 hover:text-base-content/75 pe-1'
                 aria-label={_('Clear Search')}
@@ -208,8 +217,8 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 <IoMdCloseCircle className='h-4 w-4' />
               </button>
             )}
-            {/* Phones: while a query is typed only Clear stays, so it doesn't cover the text. */}
-            {searchTarget !== 'text' && !(isNarrow && searchQuery) && (
+            {/* Phones: while searching only Clear stays, so it doesn't cover the text. */}
+            {searchTarget !== 'text' && !isSearchExpanded && (
               <>
                 <span className='bg-base-content/50 mx-2 h-4 w-[0.5px]'></span>
                 <Dropdown
@@ -274,7 +283,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               />
             )}
           </div>
-        ) : (
+        ) : isSearchExpanded ? null : (
           <div className='flex h-full shrink-0 items-center gap-x-2 sm:gap-x-4'>
             <BrowseLibraryButton className='exclude-title-bar-mousedown' />
             <LanguageSwitcher className='exclude-title-bar-mousedown' />
