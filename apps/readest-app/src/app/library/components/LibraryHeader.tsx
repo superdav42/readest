@@ -123,21 +123,30 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   }, []);
   useEffect(() => {
     const vv = window.visualViewport;
-    if (!isSearchExpanded || !vv) return;
+    if (!isSearchExpanded) return;
+    const handleNativeKeyboard = (event: Event) => {
+      const { visible } = (event as CustomEvent<{ visible?: boolean }>).detail ?? {};
+      if (visible === false) searchInputRef.current?.blur();
+    };
+    window.addEventListener('native-keyboard', handleNativeKeyboard);
     // A keyboard covers well over 150 px; a browser bar showing or hiding moves
     // the viewport by about 56 px, so it neither opens nor closes the keyboard.
     // A width change (pinch zoom, rotation) starts over instead of blurring.
     let keyboardWidth = 0;
     const update = () => {
+      if (!vv) return;
       const { width, height } = tallestViewportRef.current;
       const covered = height - vv.height;
       if (keyboardWidth && keyboardWidth !== width) keyboardWidth = 0;
       else if (covered > 150) keyboardWidth = width;
       else if (keyboardWidth && covered < 100) searchInputRef.current?.blur();
     };
-    vv.addEventListener('resize', update);
+    vv?.addEventListener('resize', update);
     update();
-    return () => vv.removeEventListener('resize', update);
+    return () => {
+      window.removeEventListener('native-keyboard', handleNativeKeyboard);
+      vv?.removeEventListener('resize', update);
+    };
   }, [isSearchExpanded]);
 
   const windowButtonVisible = appService?.hasWindowBar && !isTrafficLightVisible;
