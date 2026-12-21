@@ -1,6 +1,6 @@
-// Modified 2026-12-20 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
+// Modified 2026-12-21 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import clsx from 'clsx';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useMediaQuery } from 'react-responsive';
 import { FaChevronDown, FaSearch } from 'react-icons/fa';
 import { MdManageSearch } from 'react-icons/md';
@@ -99,6 +99,47 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   // Phones: Import steps aside whenever a query is shown, so Clear doesn't cover the text.
   const hideImport = isSearchExpanded || (isNarrow && !!searchQuery);
 
+  // Android's Back hides the keyboard but leaves the focus in the field, which
+  // kept the header expanded with its menus out of reach. Once the keyboard has
+  // been seen and goes away, let go of the focus. The keyboard shows as the
+  // visual viewport falling below the tallest height seen at this width (some
+  // webviews shrink the layout viewport with it, so no inset is measurable).
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const tallestViewportRef = useRef({ width: 0, height: 0 });
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const track = () => {
+      const tallest = tallestViewportRef.current;
+      if (Math.round(vv.width) !== tallest.width) {
+        tallestViewportRef.current = { width: Math.round(vv.width), height: vv.height };
+      } else if (vv.height > tallest.height) {
+        tallest.height = vv.height;
+      }
+    };
+    track();
+    vv.addEventListener('resize', track);
+    return () => vv.removeEventListener('resize', track);
+  }, []);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!isSearchExpanded || !vv) return;
+    // A keyboard covers well over 150 px; a browser bar showing or hiding moves
+    // the viewport by about 56 px, so it neither opens nor closes the keyboard.
+    // A width change (pinch zoom, rotation) starts over instead of blurring.
+    let keyboardWidth = 0;
+    const update = () => {
+      const { width, height } = tallestViewportRef.current;
+      const covered = height - vv.height;
+      if (keyboardWidth && keyboardWidth !== width) keyboardWidth = 0;
+      else if (covered > 150) keyboardWidth = width;
+      else if (keyboardWidth && covered < 100) searchInputRef.current?.blur();
+    };
+    vv.addEventListener('resize', update);
+    update();
+    return () => vv.removeEventListener('resize', update);
+  }, [isSearchExpanded]);
+
   const windowButtonVisible = appService?.hasWindowBar && !isTrafficLightVisible;
   const currentBooksCount = currentBookshelf.length;
 
@@ -153,6 +194,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               </button>
             </div>
             <input
+              ref={searchInputRef}
               type='text'
               value={searchQuery}
               placeholder={
