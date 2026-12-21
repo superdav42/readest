@@ -90,10 +90,14 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
     onSearchQueryChange(e.target.value);
   };
 
-  // Phones: while searching, the field takes the whole header row; the trailing
-  // actions return once the field is empty and loses the focus.
+  // Phones: while typing, the field takes the whole header row; the trailing
+  // actions (view, sort, language) return when the field loses the focus.
+  // Windows with a title bar keep the header (and its drag handler) as is.
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const isSearchExpanded = isNarrow && !isSelectMode && (isSearchFocused || !!searchQuery);
+  const isSearchExpanded =
+    isNarrow && !isSelectMode && !appService?.hasWindowBar && isSearchFocused;
+  // Phones: Import steps aside whenever a query is shown, so Clear doesn't cover the text.
+  const hideImport = isSearchExpanded || (isNarrow && !!searchQuery);
 
   const windowButtonVisible = appService?.hasWindowBar && !isTrafficLightVisible;
   const currentBooksCount = currentBookshelf.length;
@@ -218,7 +222,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               </button>
             )}
             {/* Phones: while searching only Clear stays, so it doesn't cover the text. */}
-            {searchTarget !== 'text' && !isSearchExpanded && (
+            {searchTarget !== 'text' && !hideImport && (
               <>
                 <span className='bg-base-content/50 mx-2 h-4 w-[0.5px]'></span>
                 <Dropdown
