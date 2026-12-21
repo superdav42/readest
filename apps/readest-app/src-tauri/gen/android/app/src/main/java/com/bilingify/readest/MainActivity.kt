@@ -16,6 +16,8 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -52,6 +54,7 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
     // whichever happens last — so the compositor draws the initial frame.
     private var hasWindowFocus = false
     private var didInitialInvalidate = false
+    private var wasImeVisible = false
 
     override fun onWebViewCreate(webView: WebView) {
         wv = webView
@@ -59,6 +62,18 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
         // otherwise focuses the page's first focusable node, the a11y skip link
         // at the section start, and scrolls the reader there on every wake (#6967).
         webView.settings.setNeedInitialFocus(false)
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
+            val isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (wasImeVisible && !isImeVisible) {
+                webView.evaluateJavascript(
+                    """window.dispatchEvent(new CustomEvent('native-keyboard', { detail: { visible: false } }));""",
+                    null
+                )
+            }
+            wasImeVisible = isImeVisible
+            insets
+        }
+        ViewCompat.requestApplyInsets(webView)
         ensureInitialPaint()
         focusWebView()
     }
