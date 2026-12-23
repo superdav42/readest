@@ -188,11 +188,11 @@ describe('Paginator chunked section (browser)', () => {
       const { index, range } = relocations.at(-1)!;
       seen.push(`${index}:${range.toString().trim().slice(0, 12)}`);
     }
-    // back from the next section (whose page shares the closing paragraph)
-    // straight into the end of the wrapped text: the empty chunks are neither
-    // shown nor rendered
+    // back from the next section to the closing paragraph (a section ends on
+    // a whole spread, readest/readest#9160), then straight into the end of the
+    // wrapped text: the empty chunks are neither shown nor rendered
     expect(seen).toEqual([
-      expect.stringMatching(/^1:44\d\d\./),
+      '1:End',
       expect.stringMatching(/^1:44\d\d\./),
       expect.stringMatching(/^1:44\d\d\./),
     ]);
