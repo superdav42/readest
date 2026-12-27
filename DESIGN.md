@@ -55,3 +55,5 @@ fork-specific product decisions that should survive future upstream merges.
   forward 30 seconds, next chapter, then speed and voice. The chapter name opens the chapter list.
   No sleep timer, A-B repeat, sentence pause, car mode or clips. Lock-screen and headset buttons do
   the same as the buttons on screen.
+- The player has no download row. Play on a book page saves the recording by itself on Wi-Fi where the
+  device reports it, and the library's Downloads page lists, keeps and deletes what is saved.

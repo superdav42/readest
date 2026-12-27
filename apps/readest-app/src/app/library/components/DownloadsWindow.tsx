@@ -163,24 +163,6 @@ export const DownloadsWindow = () => {
               checked={listening.deleteWhenFinished}
               onChange={() => void update({ deleteWhenFinished: !listening.deleteWhenFinished })}
             />
-            <SettingsSwitchRow
-              label={_('Ask before large or mobile-data downloads')}
-              checked={listening.guardDownloads}
-              onChange={() => void update({ guardDownloads: !listening.guardDownloads })}
-            />
-            <SettingsRow label={_('Large download size (MB)')}>
-              <input
-                type='number'
-                min={1}
-                className='input input-sm eink-bordered w-24 text-end'
-                defaultValue={listening.guardMegabytes}
-                disabled={!listening.guardDownloads}
-                onBlur={(e) => {
-                  const megabytes = Math.round(Number(e.target.value));
-                  if (megabytes > 0) void update({ guardMegabytes: megabytes });
-                }}
-              />
-            </SettingsRow>
           </BoxedList>
         </div>
       )}

@@ -3,7 +3,7 @@
 import { useCallback } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { saveSysSettings } from '@/helpers/settings';
-import { readListeningSettings, type ListeningSettings } from '@/services/listen/downloadGuard';
+import { readListeningSettings, type ListeningSettings } from '@/services/listen/listeningSettings';
 import { useSettingsStore } from '@/store/settingsStore';
 
 /** The listening settings with defaults applied, and a setter that persists one field. */
