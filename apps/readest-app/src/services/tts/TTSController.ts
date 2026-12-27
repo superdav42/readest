@@ -1685,19 +1685,25 @@ export class TTSController extends EventTarget {
       if (!info) return false;
       const step = (direction > 0 ? SKIP_FORWARD_SEC : SKIP_BACKWARD_SEC) / this.ttsRate;
       const target = info.position + direction * step;
-      const beyond = direction > 0 ? target - info.duration : -target;
+      let beyond = direction > 0 ? target - info.duration : -target;
       if (beyond < 0 || !this.#hasAdjacentText(direction)) {
         await this.seekToTime(Math.max(target, 0));
         return true;
       }
       const isPlaying = await this.#stopForMove(direction);
-      const entered = await (direction > 0
-        ? this.#initTTSForNextSection()
-        : this.#initTTSForPrevSection());
-      if (!entered) return false;
-      const timeline = await this.ensureTimeline();
-      const seconds = direction > 0 ? beyond : (timeline?.getDuration() ?? 0) - beyond;
-      const located = timeline?.sentenceAtTime(seconds);
+      let timeline: SectionTimeline | null = null;
+      let duration = 0;
+      // A short section (a title page) is crossed whole, with the rest of the skip carried on.
+      do {
+        beyond -= duration;
+        const entered = await (direction > 0
+          ? this.#initTTSForNextSection()
+          : this.#initTTSForPrevSection());
+        if (!entered) return false;
+        timeline = await this.ensureTimeline();
+        duration = timeline?.getDuration() ?? 0;
+      } while (beyond >= duration && this.#hasAdjacentText(direction));
+      const located = timeline?.sentenceAtTime(direction > 0 ? beyond : duration - beyond);
       if (located) await this.#resumeAt(located, located.sentence.range, isPlaying);
       else await this.#handleNavigationWithSSML(this.#getTts()?.start(), isPlaying);
       return true;

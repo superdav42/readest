@@ -76,7 +76,10 @@ export const listNarrationChapters = async (
 export const chapterStart = (doc: Document, chapter: NarrationChapter): Range | null => {
   const start = doc.createRange();
   if (!chapter.anchor) {
-    start.selectNodeContents(doc.body ?? doc.documentElement);
+    // A page still loading can have no root yet.
+    const root = doc.body ?? doc.documentElement;
+    if (!root) return null;
+    start.selectNodeContents(root);
     start.collapse(true);
     return start;
   }

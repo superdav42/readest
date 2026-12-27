@@ -790,6 +790,30 @@ describe('player transport of a narrated book', () => {
     expect(reading()).toBe('Sentence c1.');
   });
 
+  test('a skip carries on across a section shorter than what is left of it', async () => {
+    const html = (id: string) => makeDoc(`<p id="${id}">Sentence ${id}.</p>`);
+    const view = makeView([true, true, true], [html('x'), html('y'), html('z')]);
+    const lengths: Record<string, number> = { x: 20, y: 5, z: 40 };
+    ['x', 'y', 'z'].forEach((id, i) => {
+      (view.book.sections![i] as { mediaOverlay?: unknown }).mediaOverlay = { href: id, id };
+    });
+    (view.book as unknown as Record<string, unknown>)['loadText'] = vi.fn(async (href: string) => {
+      const id = href.slice(-1);
+      return `<smil xmlns="http://www.w3.org/ns/SMIL"><body>${par(id, 0, lengths[id]!)}</body></smil>`;
+    });
+    const controller = new TTSController(null, view);
+    await controller.init();
+    await controller.initViewTTS(0);
+    await controller.ensureTimeline();
+    controller.dispatchSpeakMark({ offset: 0, name: '0', text: 'x', language: 'en' });
+    vi.spyOn(controller.ttsMediaOverlayClient, 'getChunkPosition').mockReturnValue(0);
+    const reading = () => controller.view.tts!.getLastRange()?.toString();
+    await controller.skipTime(1);
+    expect(reading()).toBe('Sentence z.');
+    await controller.skipTime(-1);
+    expect(reading()).toBe('Sentence x.');
+  });
+
   test('30-second skips cross from one file into the next and back', async () => {
     const { controller, reading } = await startBook();
     await controller.skipTime(1);

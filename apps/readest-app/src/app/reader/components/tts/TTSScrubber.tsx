@@ -114,7 +114,7 @@ const TTSScrubber = ({
           total: ready ? formatPlaybackTime(total, forceHours) : '--:--',
         })}
       />
-      <div className='text-base-content/70 flex justify-between text-sm tabular-nums'>
+      <div className='flex justify-between text-sm tabular-nums'>
         <span>{elapsedLabel}</span>
         <span>{remainingLabel}</span>
       </div>
