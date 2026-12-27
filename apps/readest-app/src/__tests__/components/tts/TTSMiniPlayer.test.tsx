@@ -57,13 +57,12 @@ const makeProps = (overrides: Record<string, unknown> = {}) => ({
   isEink: false,
   visible: true,
   hasTimeline: true,
-  audioTransport: false,
-  timeoutTimestamp: 0,
+  timeSkip: true,
   chapterRemainingSec: null as number | null,
   gridInsets,
   onTogglePlay: vi.fn(),
-  onBackward: vi.fn(),
-  onForward: vi.fn(),
+  onSkipTime: vi.fn(),
+  onStepChapter: vi.fn(),
   onStop: vi.fn(),
   onExpand: vi.fn(),
   onGetPlaybackInfo: vi
@@ -127,21 +126,6 @@ describe('TTSMiniPlayer', () => {
     expect(screen.getByText('Chapter 5 · 0:01:40 · -2:01:30')).toBeTruthy();
   });
 
-  test('minimal style stacks the sleep timer on a second line below the time', () => {
-    vi.useFakeTimers();
-    viewSettingsOverride = { ttsPlayerStyle: 'minimal' };
-    render(<TTSMiniPlayer {...makeProps({ timeoutTimestamp: Date.now() + 90_000 })} />);
-    const body = screen.getByLabelText('Open Read Aloud player');
-    expect(body.className).toContain('flex-col');
-    // Time row and timer chip are separate stacked children, so the timer
-    // cannot squeeze the remaining time into truncation.
-    const timer = screen.getByText(/^1:(2\d|30)$/);
-    const remaining = screen.getByText('-1:30');
-    expect(timer.parentElement).toBe(body);
-    expect(remaining.parentElement).toBe(body);
-    vi.useRealTimers();
-  });
-
   test('minimal style centers the remaining time at full weight', () => {
     viewSettingsOverride = { ttsPlayerStyle: 'minimal' };
     render(<TTSMiniPlayer {...makeProps()} />);
@@ -152,54 +136,28 @@ describe('TTSMiniPlayer', () => {
     expect(remaining.className).not.toContain('text-base-content/60');
   });
 
-  test('sentence and paragraph skips and play/pause drive the transport callbacks', () => {
+  test('minimal style skips 30 seconds and moves by chapter', () => {
     viewSettingsOverride = { ttsPlayerStyle: 'minimal' };
     const props = makeProps();
     render(<TTSMiniPlayer {...props} />);
-    fireEvent.click(screen.getByLabelText('Previous Sentence'));
-    expect(props.onBackward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Next Sentence'));
-    expect(props.onForward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Previous Paragraph'));
-    expect(props.onBackward).toHaveBeenCalledWith(false);
-    fireEvent.click(screen.getByLabelText('Next Paragraph'));
-    expect(props.onForward).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByLabelText('Previous Chapter'));
+    expect(props.onStepChapter).toHaveBeenLastCalledWith(-1);
+    fireEvent.click(screen.getByLabelText('Back 30 Seconds'));
+    expect(props.onSkipTime).toHaveBeenLastCalledWith(-1);
+    fireEvent.click(screen.getByLabelText('Forward 30 Seconds'));
+    expect(props.onSkipTime).toHaveBeenLastCalledWith(1);
+    fireEvent.click(screen.getByLabelText('Next Chapter'));
+    expect(props.onStepChapter).toHaveBeenLastCalledWith(1);
     fireEvent.click(screen.getByLabelText('Pause'));
     expect(props.onTogglePlay).toHaveBeenCalled();
-    expect(screen.getByLabelText('Next Sentence').closest('[dir="ltr"]')).toBeTruthy();
-    expect(screen.getByLabelText('Next Paragraph').closest('[dir="ltr"]')).toBeTruthy();
+    expect(screen.getByLabelText('Next Chapter').closest('[dir="ltr"]')).toBeTruthy();
   });
 
-  test('a paired audiobook seeks and skips chapters from the same four transport slots', () => {
-    viewSettingsOverride = { ttsPlayerStyle: 'minimal' };
-    const props = makeProps({ audioTransport: true });
-    render(<TTSMiniPlayer {...props} />);
-    for (const label of [
-      'Previous Paragraph',
-      'Previous Sentence',
-      'Next Sentence',
-      'Next Paragraph',
-    ]) {
-      expect(screen.queryByLabelText(label)).toBeNull();
-    }
-    fireEvent.click(screen.getByLabelText('Previous Chapter'));
-    expect(props.onBackward).toHaveBeenCalledWith(false);
-    fireEvent.click(screen.getByLabelText('Back 15 Seconds'));
-    expect(props.onBackward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Forward 30 Seconds'));
-    expect(props.onForward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Next Chapter'));
-    expect(props.onForward).toHaveBeenCalledWith(false);
-  });
-
-  test('full style turns its sentence pair into time skips for a paired audiobook', () => {
-    const props = makeProps({ audioTransport: true });
-    render(<TTSMiniPlayer {...props} />);
-    expect(screen.queryByLabelText('Previous Sentence')).toBeNull();
-    fireEvent.click(screen.getByLabelText('Back 15 Seconds'));
-    expect(props.onBackward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Forward 30 Seconds'));
-    expect(props.onForward).toHaveBeenCalledWith(true);
+  test('a voice with no audio clock steps by sentence', () => {
+    render(<TTSMiniPlayer {...makeProps({ timeSkip: false })} />);
+    expect(screen.getByLabelText('Previous Sentence')).toBeTruthy();
+    expect(screen.getByLabelText('Next Sentence')).toBeTruthy();
+    expect(screen.queryByLabelText('Back 30 Seconds')).toBeNull();
   });
 
   test('play and pause glyphs share a size so toggling does not shift the row', () => {
@@ -226,7 +184,7 @@ describe('TTSMiniPlayer', () => {
     viewSettingsOverride = { ttsPlayerStyle: 'minimal' };
     render(<TTSMiniPlayer {...makeProps()} />);
     expect(screen.queryByLabelText('Stop reading aloud')).toBeNull();
-    const row = screen.getByLabelText('Next Sentence').closest('[dir="ltr"]');
+    const row = screen.getByLabelText('Forward 30 Seconds').closest('[dir="ltr"]');
     // The settings glyph plus five transport glyphs; stop is not among them.
     expect(row?.querySelectorAll('button')).toHaveLength(6);
   });
@@ -236,8 +194,8 @@ describe('TTSMiniPlayer', () => {
   test('minimal style spreads each transport half across its side', () => {
     viewSettingsOverride = { ttsPlayerStyle: 'minimal' };
     render(<TTSMiniPlayer {...makeProps()} />);
-    const left = screen.getByLabelText('Previous Sentence').parentElement;
-    const right = screen.getByLabelText('Next Sentence').parentElement;
+    const left = screen.getByLabelText('Back 30 Seconds').parentElement;
+    const right = screen.getByLabelText('Forward 30 Seconds').parentElement;
     expect(left?.className).toContain('justify-between');
     expect(right?.className).toContain('justify-between');
   });
@@ -257,11 +215,11 @@ describe('TTSMiniPlayer', () => {
     expect(row?.children).toHaveLength(7);
     const items = Array.from(row?.children ?? []);
     expect(items[0]).toBe(screen.getByLabelText('Playback settings'));
-    expect(items[1]).toBe(screen.getByLabelText('Previous Paragraph'));
-    expect(items[2]).toBe(screen.getByLabelText('Previous Sentence'));
+    expect(items[1]).toBe(screen.getByLabelText('Previous Chapter'));
+    expect(items[2]).toBe(screen.getByLabelText('Back 30 Seconds'));
     expect(items[3]).toBe(play);
-    expect(items[4]).toBe(screen.getByLabelText('Next Sentence'));
-    expect(items[5]).toBe(screen.getByLabelText('Next Paragraph'));
+    expect(items[4]).toBe(screen.getByLabelText('Forward 30 Seconds'));
+    expect(items[5]).toBe(screen.getByLabelText('Next Chapter'));
     // The time box ends the row, mirroring the settings glyph that starts it.
     expect(items[6]).toBe(screen.getByLabelText('Open Read Aloud player'));
   });
@@ -428,13 +386,6 @@ describe('TTSMiniPlayer', () => {
     expect(screen.queryByText(/-1:30/)).toBeNull();
   });
 
-  test('shows a countdown chip while a sleep timer is armed', () => {
-    vi.useFakeTimers();
-    render(<TTSMiniPlayer {...makeProps({ timeoutTimestamp: Date.now() + 90_000 })} />);
-    expect(screen.getByText(/^1:(2\d|30)$/)).toBeTruthy();
-    vi.useRealTimers();
-  });
-
   // Player Style 'full': the pre-#5162 card (0.11.18) with book cover, book
   // title, chapter + timestamps line, and the sentence-only transport.
   test('full style is the default and shows cover, book title, chapter and timestamps', () => {
@@ -447,15 +398,15 @@ describe('TTSMiniPlayer', () => {
     expect(screen.getByText('Chapter 5 · 0:10 · -1:30')).toBeTruthy();
   });
 
-  test('full style keeps the sentence-only transport without minimal chrome', () => {
+  test('full style keeps only the time skips without minimal chrome', () => {
     const props = makeProps();
     render(<TTSMiniPlayer {...props} />);
-    fireEvent.click(screen.getByLabelText('Previous Sentence'));
-    expect(props.onBackward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Next Sentence'));
-    expect(props.onForward).toHaveBeenCalledWith(true);
-    expect(screen.queryByLabelText('Previous Paragraph')).toBeNull();
-    expect(screen.queryByLabelText('Next Paragraph')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Back 30 Seconds'));
+    expect(props.onSkipTime).toHaveBeenLastCalledWith(-1);
+    fireEvent.click(screen.getByLabelText('Forward 30 Seconds'));
+    expect(props.onSkipTime).toHaveBeenLastCalledWith(1);
+    expect(screen.queryByLabelText('Previous Chapter')).toBeNull();
+    expect(screen.queryByLabelText('Next Chapter')).toBeNull();
     expect(screen.queryByLabelText('Playback settings')).toBeNull();
   });
 

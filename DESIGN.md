@@ -48,3 +48,10 @@ fork-specific product decisions that should survive future upstream merges.
   media servers, storage services and nearby devices. Browse, Discover and search lead to the
   operator's catalog, the one way to add a book. Fonts, dictionaries and background images can still
   be imported: they are not books. Standard Readest deployments keep every source.
+
+### Audio player
+
+- The player keeps to what an audiobook listener expects: previous chapter, back 30 seconds, play,
+  forward 30 seconds, next chapter, then speed and voice. The chapter name opens the chapter list.
+  No sleep timer, A-B repeat, sentence pause, car mode or clips. Lock-screen and headset buttons do
+  the same as the buttons on screen.

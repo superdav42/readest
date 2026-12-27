@@ -352,16 +352,30 @@ export class TTSMediaBridge {
       const ctrl = controller();
       if (ctrl?.state === 'playing') void ctrl.pause();
     });
-    mediaSession.setActionHandler('seekforward', () => void controller()?.forward(true));
-    mediaSession.setActionHandler('seekbackward', () => void controller()?.backward(true));
-    mediaSession.setActionHandler('nexttrack', () => {
+    // The same steps as the player's own buttons: 30 seconds and one chapter.
+    const skipTime = (direction: 1 | -1) => {
+      const ctrl = controller();
+      if (ctrl?.skipTime) void ctrl.skipTime(direction);
+      else void (direction > 0 ? ctrl?.forward(true) : ctrl?.backward(true));
+    };
+    const stepChapter = (direction: 1 | -1) => {
       this.#beginSkip();
-      void controller()?.forward();
-    });
-    mediaSession.setActionHandler('previoustrack', () => {
-      this.#beginSkip();
-      void controller()?.backward();
-    });
+      const ctrl = controller();
+      if (!ctrl?.stepChapter) {
+        void (direction > 0 ? ctrl?.forward() : ctrl?.backward());
+        return;
+      }
+      void ctrl.stepChapter(direction).then((moved) => {
+        // First or last chapter: no new sentence is coming to end the hold.
+        if (moved || this.#controller !== ctrl) return;
+        this.#endSkip();
+        void this.#updatePlaybackState();
+      });
+    };
+    mediaSession.setActionHandler('seekforward', () => skipTime(1));
+    mediaSession.setActionHandler('seekbackward', () => skipTime(-1));
+    mediaSession.setActionHandler('nexttrack', () => stepChapter(1));
+    mediaSession.setActionHandler('previoustrack', () => stepChapter(-1));
     if (mediaSession instanceof TauriMediaSession) {
       mediaSession.setActionHandler('seekto', ((positionMs: number) => {
         void controller()?.seekToTime(positionMs / 1000);

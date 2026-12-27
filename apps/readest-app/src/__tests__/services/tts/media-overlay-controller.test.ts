@@ -601,13 +601,13 @@ describe('paired audiobook transport', () => {
     expect(synthesized.usesAudioTransport()).toBe(false);
   });
 
-  test('the small step skips 30s forward and 15s back through the recording, whatever the rate', async () => {
+  test('the small step skips 30s either way through the recording, whatever the rate', async () => {
     const { controller, position, seekWithin } = await startPaired();
 
     await controller.forward(true);
     expect(seekWithin).toHaveBeenLastCalledWith(30);
 
-    position.mockReturnValue(25);
+    position.mockReturnValue(40);
     await controller.backward(true);
     expect(seekWithin).toHaveBeenLastCalledWith(10);
 
@@ -709,6 +709,122 @@ describe('narration mark source and timeline', () => {
     await controller.initViewTTS(0);
 
     expect(controller.view.tts!.start()).toBe('<speak>text-source</speak>');
+  });
+});
+
+describe('player transport of a narrated book', () => {
+  // Chapters 1 and 2 share a file, as in most Gutenberg editions; chapter 3 has its own.
+  const narrated = (ids: string[]) =>
+    `<smil xmlns="http://www.w3.org/ns/SMIL"><body>${ids
+      .map((id, i) => par(id, i * 20, (i + 1) * 20))
+      .join('')}</body></smil>`;
+  const startBook = async () => {
+    const first = ['a1', 'a2', 'b1', 'b2'];
+    const second = ['c1', 'c2'];
+    const html = (ids: string[], heads: Record<string, string>) =>
+      ids.map((id) => `${heads[id] ?? ''}<p id="${id}">Sentence ${id}.</p>`).join('');
+    const docs = [
+      makeDoc(html(first, { a1: '<a id="one"></a>', b1: '<h2 id="two"></h2>' })),
+      makeDoc(html(second, {})),
+    ];
+    const view = makeView([true, true], docs);
+    const book = view.book as unknown as Record<string, unknown>;
+    book['toc'] = [
+      { id: 0, label: 'One', href: 's0#one', index: 0 },
+      { id: 1, label: 'Two', href: 's0#two', index: 0 },
+      { id: 2, label: 'Three', href: 's1', index: 0 },
+    ];
+    (view.book.sections![1] as { mediaOverlay?: unknown }).mediaOverlay = {
+      href: 'OEBPS/second.smil',
+      id: 'second',
+    };
+    book['loadText'] = vi.fn(async (href: string) =>
+      narrated(href.includes('second') ? second : first),
+    );
+    view.resolveNavigation = ((href: string) => {
+      const [id, hash] = href.split('#');
+      return {
+        index: Number(id!.slice(1)),
+        anchor: hash ? (doc: Document) => doc.getElementById(hash) : () => 0,
+      };
+    }) as unknown as FoliateView['resolveNavigation'];
+    view.renderer.goTo = vi.fn().mockResolvedValue(undefined);
+    const controller = new TTSController(null, view);
+    await controller.init();
+    await controller.initViewTTS(0);
+    await controller.ensureTimeline();
+    controller.dispatchSpeakMark({ offset: 0, name: '0', text: 'a1', language: 'en' });
+    const position = vi.spyOn(controller.ttsMediaOverlayClient, 'getChunkPosition');
+    position.mockReturnValue(0);
+    const reading = () => controller.view.tts!.getLastRange()?.toString();
+    const chapter = async () => (await controller.getCurrentChapter())?.label;
+    return { controller, position, reading, chapter };
+  };
+
+  test('next and previous chapter follow the contents list, inside a file and across files', async () => {
+    const { controller, position, reading, chapter } = await startBook();
+    expect(await chapter()).toBe('One');
+
+    expect(await controller.stepChapter(1)).toBe(true);
+    expect([reading(), await chapter()]).toEqual(['Sentence b1.', 'Two']);
+    await controller.stepChapter(1);
+    expect([reading(), await chapter()]).toEqual(['Sentence c1.', 'Three']);
+    // The last chapter: nothing happens, and the session goes on.
+    expect(await controller.stepChapter(1)).toBe(false);
+    expect([reading(), controller.terminated]).toEqual(['Sentence c1.', false]);
+
+    // At a chapter's start, previous leaves it; further in, it restarts it.
+    await controller.stepChapter(-1);
+    expect(reading()).toBe('Sentence b1.');
+    position.mockReturnValue(10);
+    await controller.stepChapter(-1);
+    expect(reading()).toBe('Sentence b1.');
+    position.mockReturnValue(0);
+    await controller.stepChapter(-1);
+    expect(reading()).toBe('Sentence a1.');
+  });
+
+  test('quick taps on next chapter add up', async () => {
+    const { controller, reading } = await startBook();
+    await Promise.all([controller.stepChapter(1), controller.stepChapter(1)]);
+    expect(reading()).toBe('Sentence c1.');
+  });
+
+  test('a skip carries on across a section shorter than what is left of it', async () => {
+    const html = (id: string) => makeDoc(`<p id="${id}">Sentence ${id}.</p>`);
+    const view = makeView([true, true, true], [html('x'), html('y'), html('z')]);
+    const lengths: Record<string, number> = { x: 20, y: 5, z: 40 };
+    ['x', 'y', 'z'].forEach((id, i) => {
+      (view.book.sections![i] as { mediaOverlay?: unknown }).mediaOverlay = { href: id, id };
+    });
+    (view.book as unknown as Record<string, unknown>)['loadText'] = vi.fn(async (href: string) => {
+      const id = href.slice(-1);
+      return `<smil xmlns="http://www.w3.org/ns/SMIL"><body>${par(id, 0, lengths[id]!)}</body></smil>`;
+    });
+    const controller = new TTSController(null, view);
+    await controller.init();
+    await controller.initViewTTS(0);
+    await controller.ensureTimeline();
+    controller.dispatchSpeakMark({ offset: 0, name: '0', text: 'x', language: 'en' });
+    vi.spyOn(controller.ttsMediaOverlayClient, 'getChunkPosition').mockReturnValue(0);
+    const reading = () => controller.view.tts!.getLastRange()?.toString();
+    await controller.skipTime(1);
+    expect(reading()).toBe('Sentence z.');
+    await controller.skipTime(-1);
+    expect(reading()).toBe('Sentence x.');
+  });
+
+  test('30-second skips cross from one file into the next and back', async () => {
+    const { controller, reading } = await startBook();
+    await controller.skipTime(1);
+    expect(reading()).toBe('Sentence a2.');
+    await controller.skipTime(1);
+    await controller.skipTime(1);
+    expect(reading()).toBe('Sentence b2.');
+    await controller.skipTime(1);
+    expect(reading()).toBe('Sentence c1.');
+    await controller.skipTime(-1);
+    expect(reading()).toBe('Sentence b1.');
   });
 });
 

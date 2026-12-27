@@ -1,48 +1,44 @@
 import clsx from 'clsx';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  MdAlarm,
   MdArrowBackIosNew,
   MdCheck,
   MdKeyboardArrowLeft,
   MdKeyboardArrowRight,
-  MdKeyboardDoubleArrowLeft,
-  MdKeyboardDoubleArrowRight,
   MdOutlinePause,
   MdPlayArrow,
   MdOutlineFileDownload,
   MdChevronRight,
+  MdOutlineToc,
   MdExpandMore,
   MdSkipNext,
   MdSkipPrevious,
   MdTextDecrease,
   MdTextIncrease,
 } from 'react-icons/md';
-import { RiForward30Line, RiReplay15Line, RiVoiceAiFill } from 'react-icons/ri';
-import { TbArrowBarToRight } from 'react-icons/tb';
+import { RiForward30Line, RiReplay30Line, RiVoiceAiFill } from 'react-icons/ri';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { TTSVoicesGroup } from '@/services/tts';
 import { MEDIA_OVERLAY_VOICE_ID } from '@/services/tts/mediaOverlay';
 import { isLibraryVoiceId } from '@/services/tts/libraryVoice';
-import type { TTSLoopState } from '@/services/tts/TTSController';
-import { saveViewSettings } from '@/helpers/settings';
+import type { NarrationChapter } from '@/services/tts/narrationChapters';
 import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookProgress } from '@/store/readerProgressStore';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useSettingsStore } from '@/store/settingsStore';
-import { TranslationFunc, useTranslation } from '@/hooks/useTranslation';
+import { useTranslation } from '@/hooks/useTranslation';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useQuotaStats } from '@/hooks/useQuotaStats';
 import { isTTSCacheAllowed } from '@/utils/access';
 import { navigateToLogin, navigateToProfile } from '@/utils/nav';
 import { getLanguageName } from '@/utils/lang';
 import { formatPlaybackTime } from '@/utils/time';
+import { eventDispatcher } from '@/utils/event';
 import Dialog from '@/components/Dialog';
 import { PageInfo } from '@/types/book';
 import { TTSPlaybackInfo } from './usePlaybackInfo';
-import { useCountdownLabel } from './useCountdownLabel';
 import TTSScrubber from './TTSScrubber';
 import TTSLyricsView from './TTSLyricsView';
 import BufferingRing from './BufferingRing';
@@ -50,7 +46,6 @@ import { TTSLyrics, useTTSLyrics } from './useTTSLyrics';
 import { usePlayerResize } from './usePlayerResize';
 import SpeedRuler, { formatRate } from './SpeedRuler';
 import TTSChaptersView from './TTSChaptersView';
-import { TTS_STOP_AT_CHAPTER_END } from '@/services/tts/TTSSessionManager';
 import type { UseTTSDownloadsResult } from '@/app/reader/hooks/useTTSDownloads';
 import type { OfflineNarration } from '@/app/reader/hooks/useOfflineNarration';
 import OfflineNarrationRow from './OfflineNarrationRow';
@@ -59,29 +54,7 @@ import OfflineNarrationRow from './OfflineNarrationRow';
 const isNarrationVoice = (id: string): boolean =>
   id === MEDIA_OVERLAY_VOICE_ID || isLibraryVoiceId(id);
 
-type SheetView = 'main' | 'speed' | 'voice' | 'timer' | 'chapters';
-
-// Exported so the audiobook player route (src/app/player/components/PlayerView.tsx)
-// can reuse the same sleep-timer preset list instead of duplicating it.
-export const getTTSTimeoutOptions = (_: TranslationFunc) => {
-  return [
-    { label: _('No Timeout'), value: 0 },
-    { label: _('End of Chapter'), value: TTS_STOP_AT_CHAPTER_END },
-    { label: _('{{value}} minute', { value: 1 }), value: 60 },
-    { label: _('{{value}} minutes', { value: 3 }), value: 180 },
-    { label: _('{{value}} minutes', { value: 5 }), value: 300 },
-    { label: _('{{value}} minutes', { value: 10 }), value: 600 },
-    { label: _('{{value}} minutes', { value: 20 }), value: 1200 },
-    { label: _('{{value}} minutes', { value: 30 }), value: 1800 },
-    { label: _('{{value}} minutes', { value: 45 }), value: 2700 },
-    { label: _('{{value}} hour', { value: 1 }), value: 3600 },
-    { label: _('{{value}} hours', { value: 2 }), value: 7200 },
-    { label: _('{{value}} hours', { value: 3 }), value: 10800 },
-    { label: _('{{value}} hours', { value: 4 }), value: 14400 },
-    { label: _('{{value}} hours', { value: 6 }), value: 21600 },
-    { label: _('{{value}} hours', { value: 8 }), value: 28800 },
-  ];
-};
+type SheetView = 'main' | 'speed' | 'voice' | 'chapters' | 'downloads';
 
 type TTSPlayerSheetProps = {
   bookKey: string;
@@ -89,27 +62,21 @@ type TTSPlayerSheetProps = {
   ttsLang: string;
   isPlaying: boolean;
   hasTimeline: boolean;
-  // Paired audiobook: the transport skips 30s forward / 15s back through the
-  // recording and moves by audiobook chapter instead of by sentence and
-  // paragraph.
-  audioTransport: boolean;
-  timeoutOption: number;
-  timeoutTimestamp: number;
+  // Skip 30 seconds; false for a voice with no audio clock, which steps by sentence.
+  timeSkip: boolean;
   chapterRemainingSec: number | null;
   onClose: () => void;
   onTogglePlay: () => void;
-  onBackward: (byMark: boolean) => void;
-  onForward: (byMark: boolean) => void;
-  loopState: TTSLoopState;
-  onToggleLoop: () => void;
-  onGetLyricLoopRange: () => { start: number; end: number } | null;
+  onSkipTime: (direction: 1 | -1) => void;
+  onStepChapter: (direction: 1 | -1) => void;
+  onGetChapters: () => Promise<{ chapters: NarrationChapter[]; current: NarrationChapter | null }>;
+  onGoToChapter: (chapter: NarrationChapter) => Promise<void>;
   onSetRate: (rate: number) => void;
   // The TTS clients finished initializing: until then there are no voices.
   clientsReady: boolean;
   onGetVoices: (lang: string) => Promise<TTSVoicesGroup[]>;
   onSetVoice: (voice: string, lang: string) => void;
   onGetVoiceId: () => string;
-  onSelectTimeout: (bookKey: string, value: number) => void;
   onSeek: (seconds: number) => Promise<void>;
   onSeekPreview: (seconds: number) => void;
   onGetPlaybackInfo: () => TTSPlaybackInfo | null;
@@ -128,37 +95,38 @@ type TTSPlayerSheetProps = {
   activeSectionIndex: number | null;
 };
 
+// Stable, so the list scrolls to the current chapter once, when it opens or the chapter changes.
+const scrollToCurrent = (row: HTMLButtonElement | null) => {
+  row?.scrollIntoView?.({ behavior: 'instant', block: 'center' });
+};
+
 // Lyric line sizes (px) the A−/A+ buttons step through; 14 is the old text-sm.
 const LYRIC_FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 38];
 const DEFAULT_LYRIC_FONT_SIZE = 14;
 const LYRIC_FONT_SIZE_KEY = 'ttsLyricsFontSize';
 
-// Full player sheet: cover, chapter, scrubber, transport, and one compact
-// row of speed / voice / sleep-timer buttons that drill into in-sheet
-// sub-views (dropdowns clip inside the dialog's scroll container).
+// Full player sheet: cover, chapter (opens the chapter list), scrubber,
+// transport, and speed / voice buttons that drill into in-sheet sub-views
+// (dropdowns clip inside the dialog's scroll container).
 const TTSPlayerSheet = ({
   bookKey,
   isOpen,
   ttsLang,
   isPlaying,
   hasTimeline,
-  audioTransport,
-  timeoutOption,
-  timeoutTimestamp,
+  timeSkip,
   chapterRemainingSec,
   onClose,
   onTogglePlay,
-  onBackward,
-  onForward,
-  loopState,
-  onToggleLoop,
-  onGetLyricLoopRange,
+  onSkipTime,
+  onStepChapter,
+  onGetChapters,
+  onGoToChapter,
   onSetRate,
   clientsReady,
   onGetVoices,
   onSetVoice,
   onGetVoiceId,
-  onSelectTimeout,
   onSeek,
   onSeekPreview,
   onGetPlaybackInfo,
@@ -211,14 +179,16 @@ const TTSPlayerSheet = ({
       ? pickedGroup
       : (voiceGroups.find((group) => group.voices.some((voice) => voice.id === selectedVoice))
           ?.id ?? voiceGroups[0]?.id);
-  const timerLabel = useCountdownLabel(timeoutTimestamp);
+  const [chapters, setChapters] = useState<NarrationChapter[]>([]);
+  const [currentChapter, setCurrentChapter] = useState<NarrationChapter | null>(null);
   const iconSize18 = useResponsiveSize(18);
   const iconSize24 = useResponsiveSize(24);
-  const iconSize28 = useResponsiveSize(28);
   const iconSize32 = useResponsiveSize(32);
+  const iconSize40 = useResponsiveSize(40);
 
   const book = getBookData(bookKey)?.book;
   const sectionLabel = useMemo(() => {
+    if (currentChapter?.label) return currentChapter.label;
     if (activeSectionIndex === null || activeSectionIndex < 0) {
       return progress?.sectionLabel;
     }
@@ -234,9 +204,8 @@ const TTSPlayerSheet = ({
     );
     const chapterLabel = chapter?.label.trim();
     return chapterLabel || _('Section {{index}}', { index: activeSectionIndex + 1 });
-  }, [_, activeSectionIndex, downloads.chapters, progress?.sectionLabel]);
+  }, [_, activeSectionIndex, currentChapter, downloads.chapters, progress?.sectionLabel]);
   const isEink = viewSettings?.isEink ?? false;
-  const pauseAfterSentence = viewSettings?.ttsPauseAfterSentence ?? false;
   const coverImage = book?.coverImageUrl && !coverFailed ? book.coverImageUrl : null;
   const resize = usePlayerResize();
   // Storage is best-effort (it throws when the browser blocks it): the size
@@ -268,12 +237,23 @@ const TTSPlayerSheet = ({
   // frame after opening; `unavailable` only pulls it back for the sections that
   // genuinely have no sheet to show (empty, or too long to render).
   const showLyrics = supportsLyrics && !lyrics.unavailable;
-  // Re-read when the loop changes or the sheet moves to another section.
-  const loopRange = useMemo(
-    () => (loopState === 'off' ? null : onGetLyricLoopRange()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [loopState, lyrics.lines],
-  );
+  const refreshChapters = useCallback(async () => {
+    const next = await onGetChapters();
+    setChapters(next.chapters);
+    setCurrentChapter(next.current);
+  }, [onGetChapters]);
+
+  // The chapter changes inside a section too, so follow the sentences read.
+  useEffect(() => {
+    if (!isOpen || !clientsReady) return;
+    void refreshChapters();
+    const onPosition = (event: CustomEvent) => {
+      const { bookKey: key, kind } = event.detail as { bookKey?: string; kind?: string };
+      if (key === bookKey && kind === 'sentence') void refreshChapters();
+    };
+    eventDispatcher.on('tts-position', onPosition);
+    return () => eventDispatcher.off('tts-position', onPosition);
+  }, [isOpen, clientsReady, activeSectionIndex, bookKey, refreshChapters]);
 
   // Books with recorded narration expose it as a voice; while it is playing
   // there is nothing to pre-download, since the audio ships with the book.
@@ -359,8 +339,8 @@ const TTSPlayerSheet = ({
     setView('main');
   };
 
-  const handleSelectTimeout = (value: number) => {
-    onSelectTimeout(bookKey, value);
+  const handleSelectChapter = (chapter: NarrationChapter) => {
+    void onGoToChapter(chapter);
     setView('main');
   };
 
@@ -375,46 +355,19 @@ const TTSPlayerSheet = ({
   };
 
   const handleOpenDownloads = () => {
-    if (isDownloadPremium) setView('chapters');
+    if (isDownloadPremium) setView('downloads');
     else handleUpgrade();
   };
 
-  const timeoutOptions = getTTSTimeoutOptions(_);
   const currentVoiceName = voiceGroups
     .flatMap((group) => group.voices)
     .find((voice) => voice.id === selectedVoice)?.name;
-  // Armed timer shows its live countdown on the button; the chapter-end mode
-  // has no countdown so it just names itself; otherwise the button falls
-  // back to naming the feature (the alarm icon already carries the
-  // affordance).
-  const timerCaption =
-    timeoutOption === TTS_STOP_AT_CHAPTER_END
-      ? _('End of Chapter')
-      : timeoutOption > 0 && timerLabel
-        ? timerLabel
-        : _('Sleep Timer');
-
   // The main view carries no header label (the content speaks for itself and
   // vertical space is tight); sub-views keep the back button and their title.
   // Desktop hides the drag handle and has no swipe-to-dismiss, so the main
   // view floats the standard dialog close pill over its top-right corner.
-  // Transport labels by step size: sentence and paragraph for speech, time
-  // skip and audiobook chapter for a paired recording.
-  const prevLargeLabel = audioTransport ? _('Previous Chapter') : _('Previous Paragraph');
-  const prevSmallLabel = audioTransport ? _('Back 15 Seconds') : _('Previous Sentence');
-  const nextSmallLabel = audioTransport ? _('Forward 30 Seconds') : _('Next Sentence');
-  const nextLargeLabel = audioTransport ? _('Next Chapter') : _('Next Paragraph');
-  const loopLabel =
-    loopState === 'off'
-      ? _('Set Repeat Start (A)')
-      : loopState === 'a'
-        ? _('Set Repeat End (B)')
-        : _('Clear A-B Repeat');
-  const modeButtonClass = (active: boolean) =>
-    clsx(
-      'flex h-9 min-w-9 items-center justify-center rounded-full px-1.5',
-      active ? 'bg-base-300 eink-bordered' : 'text-base-content/60',
-    );
+  const backLabel = timeSkip ? _('Back 30 Seconds') : _('Previous Sentence');
+  const forwardLabel = timeSkip ? _('Forward 30 Seconds') : _('Next Sentence');
 
   const header =
     view === 'main' ? (
@@ -447,9 +400,9 @@ const TTSPlayerSheet = ({
               ? _('Speed')
               : view === 'voice'
                 ? _('Select Voice')
-                : view === 'chapters'
+                : view === 'downloads'
                   ? _('Offline Audio')
-                  : _('Set Timeout')}
+                  : _('Chapters')}
           </span>
         </div>
       </div>
@@ -459,9 +412,9 @@ const TTSPlayerSheet = ({
     <Dialog
       id='tts_player_sheet'
       isOpen={isOpen}
-      // The lyric sheet needs room to read as one: at the cover player's 0.65
+      // The lyric sheet needs room to read as one: at a shorter height
       // it collapses to two or three visible lines.
-      snapHeight={showLyrics ? 0.8 : 0.65}
+      snapHeight={showLyrics ? 0.85 : 0.8}
       title={_('Read Aloud')}
       header={header}
       // The voice list keeps one height, so folding a group never resizes the
@@ -503,7 +456,7 @@ const TTSPlayerSheet = ({
                 alt=''
                 className={clsx(
                   'not-eink:shadow-lg eink-bordered w-auto shrink-0 rounded-xl object-cover',
-                  showLyrics ? 'h-12' : 'h-32',
+                  showLyrics ? 'h-12' : 'h-44',
                 )}
                 onError={() => setCoverFailed(true)}
               />
@@ -515,11 +468,25 @@ const TTSPlayerSheet = ({
               )}
             >
               <span className='line-clamp-1 w-full font-semibold'>{book?.title ?? ''}</span>
-              {sectionLabel && (
-                <span className='text-base-content/70 line-clamp-1 w-full text-sm'>
-                  {sectionLabel}
-                </span>
-              )}
+              {sectionLabel &&
+                (chapters.length > 1 ? (
+                  <button
+                    type='button'
+                    title={_('Chapters')}
+                    onClick={() => setView('chapters')}
+                    className={clsx(
+                      'flex min-h-9 max-w-full items-center gap-2 text-sm',
+                      !showLyrics && 'justify-center',
+                    )}
+                  >
+                    <MdOutlineToc size={iconSize18} className='shrink-0' aria-hidden='true' />
+                    <span className='line-clamp-1 min-w-0'>{sectionLabel}</span>
+                  </button>
+                ) : (
+                  <span className='text-base-content/70 line-clamp-1 w-full text-sm'>
+                    {sectionLabel}
+                  </span>
+                ))}
             </div>
             {showLyrics && (
               // sm:me-8 clears the desktop close button in the box's top-end corner.
@@ -553,7 +520,7 @@ const TTSPlayerSheet = ({
               fontSize={lyricFontSize}
               lines={lyrics.lines}
               activeIndex={lyrics.activeIndex}
-              loopRange={loopRange}
+              loopRange={null}
               buffering={buffering}
               isEink={isEink}
               onGetLyricPage={onGetLyricPage}
@@ -575,118 +542,68 @@ const TTSPlayerSheet = ({
               </span>
             )
           )}
-          <div dir='ltr' className='flex w-full items-center justify-between'>
-            {/* Sentence-by-sentence and A-B repeat step by sentence, which a
-                paired audiobook does not have. */}
-            {!audioTransport && (
-              <button
-                type='button'
-                className={modeButtonClass(pauseAfterSentence)}
-                title={_('Pause After Each Sentence')}
-                aria-label={_('Pause After Each Sentence')}
-                aria-pressed={pauseAfterSentence}
-                onClick={() =>
-                  saveViewSettings(
-                    envConfig,
-                    bookKey,
-                    'ttsPauseAfterSentence',
-                    !pauseAfterSentence,
-                    false,
-                    false,
-                  )
-                }
-              >
-                <TbArrowBarToRight size={iconSize18} />
-              </button>
-            )}
-            <div className='flex flex-1 items-center justify-center gap-1'>
-              <button
-                type='button'
-                className='rounded-full p-2'
-                title={prevLargeLabel}
-                aria-label={prevLargeLabel}
-                onClick={() => onBackward(false)}
-                disabled={!clientsReady}
-              >
-                {audioTransport ? (
-                  <MdSkipPrevious size={iconSize24} />
-                ) : (
-                  <MdKeyboardDoubleArrowLeft size={iconSize24} />
-                )}
-              </button>
-              <button
-                type='button'
-                className='rounded-full p-2'
-                title={prevSmallLabel}
-                aria-label={prevSmallLabel}
-                onClick={() => onBackward(true)}
-                disabled={!clientsReady}
-              >
-                {audioTransport ? (
-                  <RiReplay15Line size={iconSize24} />
-                ) : (
-                  <MdKeyboardArrowLeft size={iconSize28} />
-                )}
-              </button>
-              <button
-                type='button'
-                className='btn btn-contrast btn-circle relative mx-2 h-14 min-h-14 w-14'
-                aria-label={isPlaying ? _('Pause') : _('Play')}
-                aria-busy={buffering}
-                onClick={onTogglePlay}
-                disabled={!clientsReady}
-              >
-                {isPlaying ? (
-                  <MdOutlinePause size={iconSize32} />
-                ) : (
-                  <MdPlayArrow size={iconSize32} />
-                )}
-                {/* Inside the button's edge, so it reads against the fill rather
+          <div dir='ltr' className='flex w-full max-w-md items-center justify-between'>
+            <button
+              type='button'
+              className='rounded-full p-2 disabled:opacity-40'
+              title={_('Previous Chapter')}
+              aria-label={_('Previous Chapter')}
+              onClick={() => onStepChapter(-1)}
+              disabled={!clientsReady}
+            >
+              <MdSkipPrevious size={iconSize32} />
+            </button>
+            <button
+              type='button'
+              className='rounded-full p-2 disabled:opacity-40'
+              title={backLabel}
+              aria-label={backLabel}
+              onClick={() => onSkipTime(-1)}
+              disabled={!clientsReady}
+            >
+              {timeSkip ? (
+                <RiReplay30Line size={iconSize32} />
+              ) : (
+                <MdKeyboardArrowLeft size={iconSize32} />
+              )}
+            </button>
+            <button
+              type='button'
+              className='btn btn-contrast btn-circle relative h-16 min-h-16 w-16'
+              aria-label={isPlaying ? _('Pause') : _('Play')}
+              aria-busy={buffering}
+              onClick={onTogglePlay}
+              disabled={!clientsReady}
+            >
+              {isPlaying ? <MdOutlinePause size={iconSize40} /> : <MdPlayArrow size={iconSize40} />}
+              {/* Inside the button's edge, so it reads against the fill rather
                   than against whatever the sheet puts behind it. */}
-                {buffering && <BufferingRing size={50} isEink={isEink} />}
-              </button>
-              <button
-                type='button'
-                className='rounded-full p-2'
-                title={nextSmallLabel}
-                aria-label={nextSmallLabel}
-                onClick={() => onForward(true)}
-                disabled={!clientsReady}
-              >
-                {audioTransport ? (
-                  <RiForward30Line size={iconSize24} />
-                ) : (
-                  <MdKeyboardArrowRight size={iconSize28} />
-                )}
-              </button>
-              <button
-                type='button'
-                className='rounded-full p-2'
-                title={nextLargeLabel}
-                aria-label={nextLargeLabel}
-                onClick={() => onForward(false)}
-                disabled={!clientsReady}
-              >
-                {audioTransport ? (
-                  <MdSkipNext size={iconSize24} />
-                ) : (
-                  <MdKeyboardDoubleArrowRight size={iconSize24} />
-                )}
-              </button>
-            </div>
-            {!audioTransport && (
-              <button
-                type='button'
-                className={modeButtonClass(loopState !== 'off')}
-                title={loopLabel}
-                aria-label={loopLabel}
-                onClick={onToggleLoop}
-              >
-                <span className='text-sm font-semibold'>
-                  A-<span className={clsx(loopState === 'a' && 'opacity-40')}>B</span>
-                </span>
-              </button>
-            )}
+              {buffering && <BufferingRing size={58} isEink={isEink} />}
+            </button>
+            <button
+              type='button'
+              className='rounded-full p-2 disabled:opacity-40'
+              title={forwardLabel}
+              aria-label={forwardLabel}
+              onClick={() => onSkipTime(1)}
+              disabled={!clientsReady}
+            >
+              {timeSkip ? (
+                <RiForward30Line size={iconSize32} />
+              ) : (
+                <MdKeyboardArrowRight size={iconSize32} />
+              )}
+            </button>
+            <button
+              type='button'
+              className='rounded-full p-2 disabled:opacity-40'
+              title={_('Next Chapter')}
+              aria-label={_('Next Chapter')}
+              onClick={() => onStepChapter(1)}
+              disabled={!clientsReady}
+            >
+              <MdSkipNext size={iconSize32} />
+            </button>
           </div>
           <div className='flex w-full gap-2'>
             <button
@@ -709,17 +626,6 @@ const TTSPlayerSheet = ({
               <RiVoiceAiFill size={iconSize18} />
               <span className='text-base-content/60 max-w-full truncate px-1 text-xs'>
                 {currentVoiceName ? _(currentVoiceName) : _('Voice')}
-              </span>
-            </button>
-            <button
-              type='button'
-              aria-label={_('Sleep Timer')}
-              onClick={() => setView('timer')}
-              className='not-eink:bg-base-200 eink-bordered flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl'
-            >
-              <MdAlarm size={iconSize18} />
-              <span className='text-base-content/60 max-w-full truncate px-1 text-xs tabular-nums'>
-                {timerCaption}
               </span>
             </button>
           </div>
@@ -752,7 +658,7 @@ const TTSPlayerSheet = ({
           {offline && <OfflineNarrationRow offline={offline} iconSize={iconSize24} />}
         </div>
       )}
-      {view === 'chapters' && (
+      {view === 'downloads' && (
         <TTSChaptersView
           downloads={downloads}
           activeSectionIndex={activeSectionIndex}
@@ -845,21 +751,29 @@ const TTSPlayerSheet = ({
           })}
         </div>
       )}
-      {view === 'timer' && (
+      {view === 'chapters' && (
         <div className='flex w-full flex-col pb-4'>
-          {timeoutOptions.map((option) => (
-            <button
-              key={option.value}
-              type='button'
-              onClick={() => handleSelectTimeout(option.value)}
-              className='flex w-full items-center gap-2 rounded-lg px-2 py-2 text-start'
-            >
-              <span className='flex h-6 w-6 items-center justify-center'>
-                {timeoutOption === option.value && <MdCheck className='text-base-content' />}
-              </span>
-              <span className='text-base sm:text-sm'>{option.label}</span>
-            </button>
-          ))}
+          {chapters.map((chapter, index) => {
+            const isCurrent = chapter === currentChapter;
+            return (
+              <button
+                key={index}
+                ref={isCurrent ? scrollToCurrent : undefined}
+                type='button'
+                aria-current={isCurrent}
+                onClick={() => handleSelectChapter(chapter)}
+                className={clsx(
+                  'flex w-full items-center gap-2 rounded-lg px-2 py-2.5 text-start',
+                  isCurrent && 'eink-bordered not-eink:bg-base-200 font-semibold',
+                )}
+                style={{ paddingInlineStart: `${8 + chapter.depth * 14}px` }}
+              >
+                <span className='line-clamp-2 text-base sm:text-sm'>
+                  {chapter.label || _('Section {{index}}', { index: chapter.sectionIndex + 1 })}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
       {/* Pointer-only affordance in the box's bottom-end corner (it is the

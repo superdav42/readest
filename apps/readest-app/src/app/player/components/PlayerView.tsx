@@ -1,8 +1,6 @@
 import clsx from 'clsx';
 import { useEffect, useState } from 'react';
 import {
-  MdAlarm,
-  MdCheck,
   MdChevronRight,
   MdGraphicEq,
   MdMenuBook,
@@ -12,13 +10,13 @@ import {
   MdSkipNext,
   MdSkipPrevious,
 } from 'react-icons/md';
-import { TbRewindBackward15, TbRewindForward30 } from 'react-icons/tb';
+import { RiForward30Line, RiReplay30Line } from 'react-icons/ri';
 
 import type { Book } from '@/types/book';
 import type { ABSChapter, ABSEpisode, ABSMediaProgress } from '@/types/audiobookshelf';
 import type { AudiobookController } from '@/services/audiobook/AudiobookController';
 import { loadAbsEpisodes } from '@/services/audiobook/openAudiobook';
-import { ttsSessionManager, TTS_STOP_AT_CHAPTER_END } from '@/services/tts/TTSSessionManager';
+import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
@@ -27,14 +25,12 @@ import { eventDispatcher } from '@/utils/event';
 import { formatPlaybackTime } from '@/utils/time';
 import TTSScrubber from '@/app/reader/components/tts/TTSScrubber';
 import SpeedRuler, { formatRate } from '@/app/reader/components/tts/SpeedRuler';
-import { getTTSTimeoutOptions } from '@/app/reader/components/tts/TTSPlayerSheet';
-import { useCountdownLabel } from '@/app/reader/components/tts/useCountdownLabel';
 import Dialog from '@/components/Dialog';
 import Spinner from '@/components/Spinner';
 import EpisodesView from './EpisodesView';
 import PlayerHeader from './PlayerHeader';
 
-type PlayerSubView = 'main' | 'speed' | 'timer' | 'chapters' | 'episodes';
+type PlayerSubView = 'main' | 'speed' | 'chapters' | 'episodes';
 
 interface PlayerViewProps {
   book: Book;
@@ -91,16 +87,6 @@ const PlayerView = ({
   useEffect(() => {
     setRate(controller.rate);
   }, [controller]);
-  const [timeoutOption, setTimeoutOption] = useState(() =>
-    ttsSessionManager.getStopAtChapterEnd()
-      ? TTS_STOP_AT_CHAPTER_END
-      : (ttsSessionManager.getSleepTimer()?.timeoutSec ?? 0),
-  );
-  const [timeoutTimestamp, setTimeoutTimestamp] = useState(
-    () => ttsSessionManager.getSleepTimer()?.firesAt ?? 0,
-  );
-  const timerLabel = useCountdownLabel(timeoutTimestamp);
-
   // Playback state: the controller is the single source of truth, and
   // 'tts-state-change' is the same event the lock screen / NowPlayingBar
   // relay off of.
@@ -206,19 +192,6 @@ const PlayerView = ({
     void controller.setRate(value);
   };
 
-  const handleSelectTimeout = (value: number) => {
-    setTimeoutOption(value);
-    if (value === TTS_STOP_AT_CHAPTER_END) {
-      ttsSessionManager.setStopAtChapterEnd(true);
-      setTimeoutTimestamp(0);
-    } else {
-      ttsSessionManager.setStopAtChapterEnd(false);
-      ttsSessionManager.setSleepTimer(value);
-      setTimeoutTimestamp(value > 0 ? Date.now() + value * 1000 : 0);
-    }
-    setView('main');
-  };
-
   const handleSelectChapter = (index: number) => {
     void controller.seekToChapter(index);
     setView('main');
@@ -230,15 +203,8 @@ const PlayerView = ({
   // `book` (the show); falls back to the show for a plain audiobook.
   const headingTitle = episodeId ? controller.getTitle() : book.title;
   const headingSubtitle = episodeId ? book.title : book.author;
-  const timeoutOptions = getTTSTimeoutOptions(_);
-  const timerCaption =
-    timeoutOption === TTS_STOP_AT_CHAPTER_END
-      ? _('End of Chapter')
-      : timeoutOption > 0 && timerLabel
-        ? timerLabel
-        : _('Sleep Timer');
 
-  // The four pickers (speed / sleep timer / chapters / episodes) no longer
+  // The pickers (speed / chapters / episodes) no longer
   // replace this view - they open in a Dialog sheet over it (snapHeight on
   // mobile presents it as a bottom action sheet with the standard drag bar;
   // desktop gets the Dialog's own default centered-modal presentation, same
@@ -252,7 +218,7 @@ const PlayerView = ({
         ? _('Chapters')
         : view === 'episodes'
           ? _('Episodes')
-          : _('Set Timeout');
+          : '';
 
   return (
     <div className='bg-base-100 flex h-full w-full flex-col overflow-hidden'>
@@ -301,11 +267,11 @@ const PlayerView = ({
           <button
             type='button'
             className='rounded-full p-2'
-            title={_('Back 15 Seconds')}
-            aria-label={_('Back 15 Seconds')}
+            title={_('Back 30 Seconds')}
+            aria-label={_('Back 30 Seconds')}
             onClick={() => void controller.backward(true)}
           >
-            <TbRewindBackward15 size={iconSize24} />
+            <RiReplay30Line size={iconSize24} />
           </button>
           <button
             type='button'
@@ -322,7 +288,7 @@ const PlayerView = ({
             aria-label={_('Forward 30 Seconds')}
             onClick={() => void controller.forward(true)}
           >
-            <TbRewindForward30 size={iconSize24} />
+            <RiForward30Line size={iconSize24} />
           </button>
           <button
             type='button'
@@ -344,17 +310,6 @@ const PlayerView = ({
             <span className='text-sm font-semibold tabular-nums'>{formatRate(rate)}</span>
             <span className='text-base-content/60 max-w-full truncate px-1 text-xs'>
               {_('Speed')}
-            </span>
-          </button>
-          <button
-            type='button'
-            aria-label={_('Sleep Timer')}
-            onClick={() => setView('timer')}
-            className='not-eink:bg-base-200 eink-bordered flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl'
-          >
-            <MdAlarm size={iconSize18} />
-            <span className='text-base-content/60 max-w-full truncate px-1 text-xs tabular-nums'>
-              {timerCaption}
             </span>
           </button>
           {chapters.length > 0 && (
@@ -395,23 +350,6 @@ const PlayerView = ({
         {view === 'speed' && (
           <div className='flex w-full max-w-md flex-col items-center pt-4'>
             <SpeedRuler rate={rate} onSelect={handleSelectRate} />
-          </div>
-        )}
-        {view === 'timer' && (
-          <div className='flex w-full max-w-md flex-col'>
-            {timeoutOptions.map((option) => (
-              <button
-                key={option.value}
-                type='button'
-                onClick={() => handleSelectTimeout(option.value)}
-                className='flex w-full items-center gap-2 rounded-lg px-2 py-2 text-start'
-              >
-                <span className='flex h-6 w-6 items-center justify-center'>
-                  {timeoutOption === option.value && <MdCheck className='text-base-content' />}
-                </span>
-                <span className='text-sm'>{option.label}</span>
-              </button>
-            ))}
           </div>
         )}
         {view === 'chapters' && (
