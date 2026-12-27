@@ -1,5 +1,7 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import { useCallback, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -88,6 +90,8 @@ export function useWebBrowserDownloads() {
 
   useEffect(() => {
     if (!isTauriAppPlatform() || !appService) return;
+    // A shared library is the only source of books: there is no in-app browser to download from.
+    if (isSharedLibraryOnly()) return;
     let dispose: (() => void) | null = null;
     let cancelled = false;
     subscribeWebBrowserDownloads(!!appService.isMobileApp, (download) => {

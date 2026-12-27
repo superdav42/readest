@@ -22,6 +22,7 @@ import WindowButtons from '@/components/WindowButtons';
 import Dropdown from '@/components/Dropdown';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import BrowseLibraryButton from '@/components/BrowseLibraryButton';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import SettingsMenu from './SettingsMenu';
 import ImportMenu from './ImportMenu';
 import LibrarySearchOptionsMenu from './LibrarySearchOptionsMenu';
@@ -151,6 +152,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
 
   const windowButtonVisible = appService?.hasWindowBar && !isTrafficLightVisible;
   const currentBooksCount = currentBookshelf.length;
+  const ownBooksOnly = isSharedLibraryOnly();
 
   if (!insets) return null;
 
@@ -275,25 +277,30 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             {/* Phones: while searching only Clear stays, so it doesn't cover the text. */}
             {searchTarget !== 'text' && !hideImport && (
               <>
-                <span className='bg-base-content/50 mx-2 h-4 w-[0.5px]'></span>
-                <Dropdown
-                  label={_('Import Books')}
-                  className={clsx(
-                    'exclude-title-bar-mousedown dropdown-bottom dropdown-center cursor-pointer',
-                  )}
-                  buttonClassName='p-0 h-6 min-h-6 w-6 flex touch-target items-center justify-center bg-transparent!'
-                  toggleButton={<PiPlus role='none' className='m-0.5 h-5 w-5' />}
-                >
-                  <ImportMenu
-                    onImportBooksFromFiles={onImportBooksFromFiles}
-                    onImportPastedText={onImportPastedText}
-                    onImportBooksFromDirectory={onImportBooksFromDirectory}
-                    onImportFromWebBrowser={onImportFromWebBrowser}
-                    onImportBookFromNovelUrl={onImportBookFromNovelUrl}
-                    onOpenCatalogManager={onOpenCatalogManager}
-                    onOpenFeeds={onOpenFeeds}
-                  />
-                </Dropdown>
+                {/* A shared library is the only source of books: nothing to import. */}
+                {!ownBooksOnly && (
+                  <>
+                    <span className='bg-base-content/50 mx-2 h-4 w-[0.5px]'></span>
+                    <Dropdown
+                      label={_('Import Books')}
+                      className={clsx(
+                        'exclude-title-bar-mousedown dropdown-bottom dropdown-center cursor-pointer',
+                      )}
+                      buttonClassName='p-0 h-6 min-h-6 w-6 flex touch-target items-center justify-center bg-transparent!'
+                      toggleButton={<PiPlus role='none' className='m-0.5 h-5 w-5' />}
+                    >
+                      <ImportMenu
+                        onImportBooksFromFiles={onImportBooksFromFiles}
+                        onImportPastedText={onImportPastedText}
+                        onImportBooksFromDirectory={onImportBooksFromDirectory}
+                        onImportFromWebBrowser={onImportFromWebBrowser}
+                        onImportBookFromNovelUrl={onImportBookFromNovelUrl}
+                        onOpenCatalogManager={onOpenCatalogManager}
+                        onOpenFeeds={onOpenFeeds}
+                      />
+                    </Dropdown>
+                  </>
+                )}
                 {isMobile ? null : (
                   <button
                     onClick={onToggleSelectMode}

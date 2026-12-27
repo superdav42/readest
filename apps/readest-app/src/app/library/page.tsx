@@ -121,7 +121,7 @@ import Spinner from '@/components/Spinner';
 import LibraryHeader from './components/LibraryHeader';
 import Bookshelf from './components/Bookshelf';
 import DiscoverHome from './components/DiscoverHome';
-import { isDiscoverAvailable } from '@/services/gutenbergLibrary';
+import { isDiscoverAvailable, isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import ImportMenuPopup from './components/ImportMenuPopup';
 import GroupHeader from './components/GroupHeader';
 import FailedImportsDialog, { FailedImport } from './components/FailedImportsDialog';
@@ -277,8 +277,11 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   // library — the replica pull above is auth-gated and the reader's
   // FoliateViewer hydration never runs without a book open.
   useCustomFonts();
+  // A shared library is the only source of books: every import path below (files, folders,
+  // pasted text, web pages, feeds, other catalogs, other devices) is off.
+  const ownBooksOnly = isSharedLibraryOnly();
   const [showCatalogManager, setShowCatalogManager] = useState(
-    searchParams?.get('opds') === 'true',
+    !ownBooksOnly && searchParams?.get('opds') === 'true',
   );
   const [showFeeds, setShowFeeds] = useState(false);
   const [showAddFeed, setShowAddFeed] = useState(false);
@@ -467,7 +470,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       setSettingsDialogOpen(true);
     },
     onOpenBooks: () => {
-      handleImportBooksFromFiles();
+      if (!ownBooksOnly) handleImportBooksFromFiles();
     },
   });
 
@@ -865,6 +868,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     };
 
     const handleOpenWithBooks = async (appService: AppService, library: Book[]) => {
+      if (isSharedLibraryOnly()) return false;
       const openWithFiles = (await parseOpenWithFiles(appService)) || [];
 
       if (openWithFiles.length > 0) {
@@ -1001,10 +1005,12 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     groupId?: string,
     options: { silent?: boolean } = {},
   ): Promise<{ failedPaths: string[]; importedCount: number }> =>
-    // Whole runs are serialized (see enqueueImportRun); the lookup index is
-    // built inside the run so a queued run sees everything the previous one
-    // imported.
-    enqueueImportRun(() => importBooksRun(files, groupId, options));
+    ownBooksOnly
+      ? Promise.resolve({ failedPaths: [], importedCount: 0 })
+      : // Whole runs are serialized (see enqueueImportRun); the lookup index is
+        // built inside the run so a queued run sees everything the previous one
+        // imported.
+        enqueueImportRun(() => importBooksRun(files, groupId, options));
 
   const importBooksRun = async (
     files: SelectedFile[],
@@ -1258,6 +1264,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   // bookmarks are out of scope).
   useAutoImportFolders({
     enabled:
+      !ownBooksOnly &&
       (settings.autoImportFolders?.length ?? 0) > 0 &&
       libraryLoaded &&
       isTauriAppPlatform() &&
@@ -2264,7 +2271,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       <AboutWindow />
       <ReadingStatsDialog />
       <KeyboardShortcutsHelp />
-      <LocalSendManager />
+      {!ownBooksOnly && <LocalSendManager />}
       <UpdaterWindow />
       <MigrateDataWindow />
       <BackupWindow onPullLibrary={pullLibrary} />

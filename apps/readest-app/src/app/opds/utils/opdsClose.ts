@@ -1,4 +1,6 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import type { ReadonlyURLSearchParams, useRouter } from 'next/navigation';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { navigateToLibrary } from '@/utils/nav';
 import { useSettingsStore } from '@/store/settingsStore';
 
@@ -60,6 +62,8 @@ export const closeOPDSBrowser = (
   const lastLibraryParams =
     typeof window !== 'undefined' ? (sessionStorage.getItem('lastLibraryParams') ?? '') : '';
   const merged = new URLSearchParams(lastLibraryParams);
-  merged.set('opds', 'true');
+  // A shared library has no catalog list to return to: the browser closes onto the library.
+  if (isSharedLibraryOnly()) merged.delete('opds');
+  else merged.set('opds', 'true');
   navigateToLibrary(router, merged.toString(), {});
 };

@@ -26,6 +26,7 @@ import {
   CONTENT_LANGUAGE_EVENT,
   bookPageHref,
   isLibraryUrl,
+  isSharedLibraryOnly,
   withContentLanguage,
 } from '@/services/gutenbergLibrary';
 import { navigateToReader } from '@/utils/nav';
@@ -229,6 +230,13 @@ export default function BrowserPage() {
   const loadOPDS = useCallback(
     async (url: string, options: { skipHistory?: boolean; isSearch?: boolean } = {}) => {
       const { skipHistory = false, isSearch = false } = options;
+
+      // A shared library is the only catalog: no other feed opens, from a link or a typed URL.
+      if (isSharedLibraryOnly() && !isLibraryUrl(url)) {
+        setViewMode('error');
+        setError(new Error('No OPDS URL provided'));
+        return;
+      }
 
       if (loadingOPDSRef.current) return;
       loadingOPDSRef.current = true;
@@ -1240,7 +1248,7 @@ export default function BrowserPage() {
           baseURL={state.baseURL}
           resolveURL={resolveURL}
           onNavigate={handleNavigate}
-          onAddCatalog={handleOpenAddCatalog}
+          onAddCatalog={isSharedLibraryOnly() ? undefined : handleOpenAddCatalog}
         />
       </div>
       <main className='flex-1 overflow-auto'>
@@ -1276,7 +1284,7 @@ export default function BrowserPage() {
             resolveURL={resolveURL}
             onGenerateCachedImageUrl={handleGenerateCachedImageUrl}
             isOPDSCatalog={isOPDSCatalog}
-            onAddCatalog={handleOpenAddCatalog}
+            onAddCatalog={isSharedLibraryOnly() ? undefined : handleOpenAddCatalog}
             scrollKey={state.currentURL}
           />
         )}

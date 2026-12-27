@@ -6,6 +6,7 @@ import { useEnv } from '@/context/EnvContext';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { isTauriAppPlatform } from '@/services/environment';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { ingestFile } from '@/services/ingestService';
 import { convertToEpubWithWorker } from '@/services/send/conversion/conversionWorker';
 import { clipPageWithSignInFallback, isClipCancelled } from '@/services/send/clipSignIn';
@@ -200,6 +201,8 @@ export function useClipUrlIngress() {
   // Deep-link path (existing).
   useEffect(() => {
     if (!isTauriAppPlatform() || !appService) return;
+    // A shared library is the only source of books: shared web pages are not saved as books.
+    if (isSharedLibraryOnly()) return;
 
     const handle = (url: string) => {
       // iOS Share Extension forwards URLs to the main app in one of
@@ -258,6 +261,7 @@ export function useClipUrlIngress() {
   useEffect(() => {
     if (!isTauriAppPlatform() || !appService) return;
     if (typeof window === 'undefined') return;
+    if (isSharedLibraryOnly()) return;
 
     const w = window as unknown as {
       __readestGetGroups?: () => {

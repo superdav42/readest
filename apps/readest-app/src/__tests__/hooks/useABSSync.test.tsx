@@ -186,4 +186,20 @@ describe('useABSSync', () => {
       vi.useRealTimers();
     }
   });
+
+  test('a shared library never syncs books from a media server', async () => {
+    window.__READEST_RUNTIME_CONFIG = { sharedLibraryOnly: true };
+    try {
+      useABSServerStore.setState({ servers: [server] });
+      useSettingsStore.setState({ settings: makeSettings({ absServers: [server] }) });
+
+      renderHook(() => useABSSync());
+      await settle();
+
+      expect(mockedBackfill).not.toHaveBeenCalled();
+      expect(mockedSync).not.toHaveBeenCalled();
+    } finally {
+      delete window.__READEST_RUNTIME_CONFIG;
+    }
+  });
 });

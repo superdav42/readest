@@ -1,7 +1,9 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
 import { MdUploadFile, MdCheckCircle, MdError, MdLink, MdExtension } from 'react-icons/md';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -113,6 +115,9 @@ export default function SendPage() {
       });
     }
   }, [url, importResolvedFile, setItem, _]);
+
+  // A shared library is the only source of books: nothing is sent into it.
+  if (isSharedLibraryOnly()) return null;
 
   if (!user) {
     return (

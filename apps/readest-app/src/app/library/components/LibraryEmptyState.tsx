@@ -10,7 +10,7 @@ import { useAppRouter } from '@/hooks/useAppRouter';
 import { navigateToLogin } from '@/utils/nav';
 import LibraryImportButton from './LibraryImportButton';
 import BrowseLibraryButton from '@/components/BrowseLibraryButton';
-import { getLibraryBrowsePath } from '@/services/gutenbergLibrary';
+import { getLibraryBrowsePath, isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 
 interface LibraryEmptyStateProps {
   onImport: (anchor: HTMLElement) => void;
@@ -39,7 +39,10 @@ const LibraryEmptyState: React.FC<LibraryEmptyStateProps> = ({ onImport }) => {
         </p>
         <div className='flex w-full max-w-xs flex-col gap-3'>
           {getLibraryBrowsePath() && <BrowseLibraryButton variant='primary' />}
-          <LibraryImportButton onImport={onImport} primary={!getLibraryBrowsePath()} />
+          {/* A shared library is the only source of books: nothing to import. */}
+          {!isSharedLibraryOnly() && (
+            <LibraryImportButton onImport={onImport} primary={!getLibraryBrowsePath()} />
+          )}
           {/* TODO: add a 'Browse free catalogs' secondary action that opens the
               OPDS dialog (handleShowOPDSDialog) once we settle on placement. */}
           {!user && (
