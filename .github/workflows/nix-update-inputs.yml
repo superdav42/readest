@@ -5,6 +5,12 @@ on:
   schedule:
     - cron: '0 0 * * 0'
 
+# The update action reuses one pull-request branch, so serialize manual and
+# scheduled runs rather than allowing them to race while force-updating it.
+concurrency:
+  group: nix-update-inputs
+  cancel-in-progress: false
+
 permissions: read-all
 
 jobs:
@@ -13,6 +19,7 @@ jobs:
       contents: write
       id-token: write
       issues: write
+      # The repository Actions setting must also allow Actions to create PRs.
       pull-requests: write
     runs-on: ubuntu-latest
     steps:      
