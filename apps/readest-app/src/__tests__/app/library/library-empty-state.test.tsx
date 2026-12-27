@@ -76,4 +76,18 @@ describe('LibraryEmptyState', () => {
 
     expect(handleImport).toHaveBeenCalledTimes(1);
   });
+
+  it('offers no import in a shared library, where the catalog is the only source of books', () => {
+    window.__READEST_RUNTIME_CONFIG = { sharedLibraryOnly: true };
+    try {
+      useEnvMock.mockReturnValue({ appService: { isMobile: false } });
+      useAuthMock.mockReturnValue({ user: null });
+      render(<LibraryEmptyState onImport={vi.fn()} />);
+
+      expect(screen.queryByRole('button', { name: 'Import Books' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Sign in to sync your library' })).toBeTruthy();
+    } finally {
+      delete window.__READEST_RUNTIME_CONFIG;
+    }
+  });
 });

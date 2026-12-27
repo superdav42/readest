@@ -1,5 +1,7 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import { useEffect, useState } from 'react';
 import { useEnv } from '@/context/EnvContext';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { impactFeedback } from '@tauri-apps/plugin-haptics';
 import { eventDispatcher } from '@/utils/event';
 import { SelectedFile } from '@/hooks/useFileSelector';
@@ -116,6 +118,8 @@ export const useDragDropImport = () => {
   };
 
   useEffect(() => {
+    // A shared library is the only source of books: dropped files are not imported.
+    if (isSharedLibraryOnly()) return;
     const libraryPage = document.querySelector('.library-page');
     if (!appService?.isMobile) {
       libraryPage?.addEventListener('dragover', handleDragOver as unknown as EventListener);

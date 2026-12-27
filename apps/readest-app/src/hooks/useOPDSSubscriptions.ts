@@ -1,5 +1,7 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import { useCallback, useEffect, useRef } from 'react';
 import type { Book } from '@/types/book';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -21,6 +23,8 @@ export function useOPDSSubscriptions() {
     async (verbose = false) => {
       if (!appService || !libraryLoaded) return;
       if (isSyncingRef.current) return;
+      // A shared library is the only source of books: no other catalog is downloaded from.
+      if (isSharedLibraryOnly()) return;
 
       const { settings } = useSettingsStore.getState();
       const catalogs = settings.opdsCatalogs ?? [];

@@ -79,7 +79,14 @@ export const getCatalogBase = (): string | null => {
 
 export const isLibraryUrl = (url: string): boolean => {
   const base = getCatalogBase();
-  return !!base && url.startsWith(base);
+  // With the separator, so a look-alike host (`<base>.example.com`) is not the library.
+  return !!base && url.startsWith(`${base}/`);
+};
+
+/** A URL the library itself serves: its catalog or its content-addressed book files. */
+export const isLibraryFileUrl = (url: string): boolean => {
+  const filesUrl = getRuntimeConfig()?.libraryFilesUrl?.replace(/\/+$/, '');
+  return isLibraryUrl(url) || (!!filesUrl && url.startsWith(`${filesUrl}/`));
 };
 
 /** Content language code (`es`, `zh`, …) from a UI language tag (`es-MX`, `zh-CN`). */
@@ -675,7 +682,11 @@ export const announceContentLanguage = (lang: string) => {
 export const getBookWorkId = (book: Pick<Book, 'metadata'>): number | null =>
   parseWorkId(book.metadata?.identifier);
 
-/** Shared library mode: book files come from the catalog, never per-user uploads. */
+/**
+ * Shared library mode: book files come from the catalog, never per-user uploads. The catalog
+ * is also the only way in: nothing imports a book from a file, a folder, a web page, another
+ * catalog, another device or another service.
+ */
 export const isSharedLibraryOnly = (): boolean => !!getRuntimeConfig()?.sharedLibraryOnly;
 
 export const isSharedLibraryBook = (book: Pick<Book, 'metadata'>): boolean =>
