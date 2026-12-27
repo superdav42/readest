@@ -1,12 +1,9 @@
 import clsx from 'clsx';
 import { useLayoutEffect, useState } from 'react';
 import {
-  MdAlarm,
   MdClose,
   MdKeyboardArrowLeft,
   MdKeyboardArrowRight,
-  MdKeyboardDoubleArrowLeft,
-  MdKeyboardDoubleArrowRight,
   MdOutlinePause,
   MdPauseCircleFilled,
   MdPlayArrow,
@@ -14,7 +11,7 @@ import {
   MdSkipNext,
   MdSkipPrevious,
 } from 'react-icons/md';
-import { RiForward30Line, RiReplay15Line } from 'react-icons/ri';
+import { RiForward30Line, RiReplay30Line } from 'react-icons/ri';
 import { Insets } from '@/types/misc';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
@@ -26,7 +23,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { formatCompactTime, formatPlaybackTime } from '@/utils/time';
 import { isForcedMobileLayout } from '../../utils/mobileLayout';
 import { TTSPlaybackInfo, usePlaybackInfo } from './usePlaybackInfo';
-import { useCountdownLabel } from './useCountdownLabel';
 import { formatRate } from './SpeedRuler';
 import BufferingRing from './BufferingRing';
 import { getTTSMiniPlayerBottomOffset } from '../../utils/ttsMiniPlayerPosition';
@@ -68,17 +64,13 @@ type TTSMiniPlayerProps = {
   isEink: boolean;
   visible: boolean;
   hasTimeline: boolean;
-  // A paired audiobook has no sentences to step by: the small step is the
-  // audiobook player's 30s forward / 15s back skip and the large step moves
-  // by audiobook chapter, with the glyphs and labels of an audio player
-  // (#5863).
-  audioTransport: boolean;
-  timeoutTimestamp: number;
+  // Skip 30 seconds; false for a voice with no audio clock, which steps by sentence.
+  timeSkip: boolean;
   chapterRemainingSec: number | null;
   gridInsets: Insets;
   onTogglePlay: () => void;
-  onBackward: (byMark: boolean) => void;
-  onForward: (byMark: boolean) => void;
+  onSkipTime: (direction: 1 | -1) => void;
+  onStepChapter: (direction: 1 | -1) => void;
   onStop: () => void;
   onExpand: () => void;
   onGetPlaybackInfo: () => TTSPlaybackInfo | null;
@@ -87,12 +79,11 @@ type TTSMiniPlayerProps = {
 // Mini-player shown while a TTS session is active: passive progress line with
 // buffer-ahead fill on the card's bottom edge and, per the ttsPlayerStyle
 // setting, one of two card layouts. 'full' (the default) is the 0.11.18 card:
-// book cover, book title, chapter + timestamps line, and a sentence-only
+// book cover, book title, chapter + timestamps line, and a 30-second skip
 // transport with a filled play blob; it rides with the reader chrome and fades
 // out with it (see useMiniPlayerAutoHide). 'minimal' is chrome-free — no cover,
 // no titles, plain glyphs — showing the remaining time alone plus the same
-// paragraph/sentence transport vocabulary as the full player sheet (#5101 —
-// the paragraph skips matter to eyes-off listeners); it stays up for the whole
+// chapter and 30-second buttons as the full player sheet; it stays up for the whole
 // session, which is why it is the style that reserves a band of book text.
 const TTSMiniPlayer = ({
   bookKey,
@@ -101,13 +92,12 @@ const TTSMiniPlayer = ({
   isEink,
   visible,
   hasTimeline,
-  audioTransport,
-  timeoutTimestamp,
+  timeSkip,
   chapterRemainingSec,
   gridInsets,
   onTogglePlay,
-  onBackward,
-  onForward,
+  onSkipTime,
+  onStepChapter,
   onStop,
   onExpand,
   onGetPlaybackInfo,
@@ -120,8 +110,6 @@ const TTSMiniPlayer = ({
   const { getBookData } = useBookDataStore();
   const progress = useBookProgress(bookKey);
   const playback = usePlaybackInfo({ bookKey, isEink, onGetPlaybackInfo });
-  const timerLabel = useCountdownLabel(timeoutTimestamp);
-  const iconSize14 = useResponsiveSize(14);
   const iconSize20 = useResponsiveSize(20);
   const iconSize26 = useResponsiveSize(26);
   const iconSize28 = useResponsiveSize(28);
@@ -289,20 +277,17 @@ const TTSMiniPlayer = ({
                 )}
               </div>
             </div>
-            {timerLabel && (
-              <span className='shrink-0 text-xs tabular-nums opacity-70'>{timerLabel}</span>
-            )}
             <div dir='ltr' className='flex shrink-0 items-center gap-1'>
               <button
                 type='button'
                 className='shrink-0 rounded-full p-1'
-                aria-label={audioTransport ? _('Back 15 Seconds') : _('Previous Sentence')}
-                onClick={() => onBackward(true)}
+                aria-label={timeSkip ? _('Back 30 Seconds') : _('Previous Sentence')}
+                onClick={() => onSkipTime(-1)}
               >
-                {audioTransport ? (
-                  <RiReplay15Line size={iconSize26} />
+                {timeSkip ? (
+                  <RiReplay30Line size={iconSize26} />
                 ) : (
-                  <MdSkipPrevious size={iconSize28} />
+                  <MdKeyboardArrowLeft size={iconSize28} />
                 )}
               </button>
               <button
@@ -325,13 +310,13 @@ const TTSMiniPlayer = ({
               <button
                 type='button'
                 className='shrink-0 rounded-full p-1'
-                aria-label={audioTransport ? _('Forward 30 Seconds') : _('Next Sentence')}
-                onClick={() => onForward(true)}
+                aria-label={timeSkip ? _('Forward 30 Seconds') : _('Next Sentence')}
+                onClick={() => onSkipTime(1)}
               >
-                {audioTransport ? (
+                {timeSkip ? (
                   <RiForward30Line size={iconSize26} />
                 ) : (
-                  <MdSkipNext size={iconSize28} />
+                  <MdKeyboardArrowRight size={iconSize28} />
                 )}
               </button>
               <button
@@ -374,23 +359,19 @@ const TTSMiniPlayer = ({
             <button
               type='button'
               className='shrink-0 rounded-full p-1'
-              aria-label={audioTransport ? _('Previous Chapter') : _('Previous Paragraph')}
-              onClick={() => onBackward(false)}
+              aria-label={_('Previous Chapter')}
+              onClick={() => onStepChapter(-1)}
             >
-              {audioTransport ? (
-                <MdSkipPrevious size={iconSize26} />
-              ) : (
-                <MdKeyboardDoubleArrowLeft size={iconSize26} />
-              )}
+              <MdSkipPrevious size={iconSize26} />
             </button>
             <button
               type='button'
               className='shrink-0 rounded-full p-1'
-              aria-label={audioTransport ? _('Back 15 Seconds') : _('Previous Sentence')}
-              onClick={() => onBackward(true)}
+              aria-label={timeSkip ? _('Back 30 Seconds') : _('Previous Sentence')}
+              onClick={() => onSkipTime(-1)}
             >
-              {audioTransport ? (
-                <RiReplay15Line size={iconSize26} />
+              {timeSkip ? (
+                <RiReplay30Line size={iconSize26} />
               ) : (
                 <MdKeyboardArrowLeft size={iconSize26} />
               )}
@@ -409,10 +390,10 @@ const TTSMiniPlayer = ({
             <button
               type='button'
               className='shrink-0 rounded-full p-1'
-              aria-label={audioTransport ? _('Forward 30 Seconds') : _('Next Sentence')}
-              onClick={() => onForward(true)}
+              aria-label={timeSkip ? _('Forward 30 Seconds') : _('Next Sentence')}
+              onClick={() => onSkipTime(1)}
             >
-              {audioTransport ? (
+              {timeSkip ? (
                 <RiForward30Line size={iconSize26} />
               ) : (
                 <MdKeyboardArrowRight size={iconSize26} />
@@ -425,14 +406,10 @@ const TTSMiniPlayer = ({
             <button
               type='button'
               className='shrink-0 rounded-full p-1'
-              aria-label={audioTransport ? _('Next Chapter') : _('Next Paragraph')}
-              onClick={() => onForward(false)}
+              aria-label={_('Next Chapter')}
+              onClick={() => onStepChapter(1)}
             >
-              {audioTransport ? (
-                <MdSkipNext size={iconSize26} />
-              ) : (
-                <MdKeyboardDoubleArrowRight size={iconSize26} />
-              )}
+              <MdSkipNext size={iconSize26} />
             </button>
             <div
               role='button'
@@ -452,20 +429,13 @@ const TTSMiniPlayer = ({
                   rem-based (#5310). Default shrink is deliberate: on a tiny
                   card at a large font scale the box gives way and the label
                   truncates, rather than pushing a transport glyph off the
-                  edge. An armed sleep timer stacks on its own line so it can
-                  never squeeze the time into truncation. */}
+                  edge. */}
               {compactLabel && (
                 // max-w-full is load-bearing: a nowrap span is a flex item in a
                 // column, and without it the cross size resolves to the text's
                 // width and spills over the transport instead of truncating.
                 <span className='text-base-content max-w-full truncate text-sm font-medium tabular-nums'>
                   {compactLabel}
-                </span>
-              )}
-              {timerLabel && (
-                <span className='text-base-content/60 flex shrink-0 items-center gap-0.5 text-xs tabular-nums'>
-                  <MdAlarm size={iconSize14} aria-hidden='true' />
-                  {timerLabel}
                 </span>
               )}
             </div>

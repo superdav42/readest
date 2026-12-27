@@ -42,3 +42,10 @@ fork-specific product decisions that should survive future upstream merges.
 - Independent deployments do not expose custom TTS service setup, upgrade prompts, or search results.
   Saved custom endpoints remain stored but are not contacted; recorded and catalog narration, supported
   voices, playback speed, and read-along highlighting remain available.
+
+### Audio player
+
+- The player keeps to what an audiobook listener expects: previous chapter, back 30 seconds, play,
+  forward 30 seconds, next chapter, then speed and voice. The chapter name opens the chapter list.
+  No sleep timer, A-B repeat, sentence pause, car mode or clips. Lock-screen and headset buttons do
+  the same as the buttons on screen.

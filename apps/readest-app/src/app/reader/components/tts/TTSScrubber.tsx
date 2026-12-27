@@ -14,7 +14,7 @@ type TTSScrubberProps = {
   onGetPlaybackInfo: () => TTSPlaybackInfo | null;
 };
 
-// Interactive chapter scrubber: elapsed / track / -remaining. The track is an
+// Interactive chapter scrubber: the track, with elapsed and -remaining under its ends. The track is an
 // inline three-stop gradient — played (solid), buffered/prefetched (mid), rest
 // (faint) — YouTube-style; `.tts-scrubber` in globals.css blanks the native
 // track so the gradient IS the track.
@@ -92,10 +92,9 @@ const TTSScrubber = ({
   const bufferedPct = ready ? Math.max(playedPct, Math.min(measuredFraction, 1) * 100) : 0;
 
   return (
-    <div dir='ltr' className={clsx('flex w-full items-center gap-2 py-1', stale && 'opacity-60')}>
-      <span className='min-w-9 text-center text-xs tabular-nums'>{elapsedLabel}</span>
+    <div dir='ltr' className={clsx('flex w-full flex-col gap-2 py-1', stale && 'opacity-60')}>
       <input
-        className='tts-scrubber text-base-content min-w-0 grow'
+        className='tts-scrubber text-base-content w-full'
         type='range'
         min={0}
         max={total || 1}
@@ -115,7 +114,10 @@ const TTSScrubber = ({
           total: ready ? formatPlaybackTime(total, forceHours) : '--:--',
         })}
       />
-      <span className='min-w-10 text-center text-xs tabular-nums'>{remainingLabel}</span>
+      <div className='text-base-content/70 flex justify-between text-sm tabular-nums'>
+        <span>{elapsedLabel}</span>
+        <span>{remainingLabel}</span>
+      </div>
     </div>
   );
 };

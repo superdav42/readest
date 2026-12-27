@@ -64,13 +64,12 @@ const renderCard = (width: number, height: number, gridInsets: Insets) => {
         isEink={false}
         visible
         hasTimeline
-        audioTransport={false}
-        timeoutTimestamp={0}
+        timeSkip
         chapterRemainingSec={null}
         gridInsets={gridInsets}
         onTogglePlay={() => {}}
-        onBackward={() => {}}
-        onForward={() => {}}
+        onSkipTime={() => {}}
+        onStepChapter={() => {}}
         onStop={() => {}}
         onExpand={() => {}}
         onGetPlaybackInfo={() => ({ position: 10, duration: 100, measuredFraction: 0.4 })}

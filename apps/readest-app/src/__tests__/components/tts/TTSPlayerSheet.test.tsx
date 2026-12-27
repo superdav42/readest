@@ -117,23 +117,19 @@ const makeProps = (overrides: Record<string, unknown> = {}) => ({
   ttsLang: 'en',
   isPlaying: true,
   hasTimeline: true,
-  audioTransport: false,
-  timeoutOption: 0,
-  timeoutTimestamp: 0,
+  timeSkip: true,
   chapterRemainingSec: null as number | null,
   onClose: vi.fn(),
   onTogglePlay: vi.fn(),
-  onBackward: vi.fn(),
-  onForward: vi.fn(),
-  loopState: 'off' as 'off' | 'a' | 'ab',
-  onToggleLoop: vi.fn(),
-  onGetLyricLoopRange: vi.fn().mockReturnValue(null),
+  onSkipTime: vi.fn(),
+  onStepChapter: vi.fn(),
+  onGetChapters: vi.fn().mockResolvedValue({ chapters: [], current: null }),
+  onGoToChapter: vi.fn().mockResolvedValue(undefined),
   onSetRate: vi.fn(),
   clientsReady: true,
   onGetVoices: vi.fn().mockResolvedValue(voiceGroups),
   onSetVoice: vi.fn(),
   onGetVoiceId: vi.fn().mockReturnValue('ava'),
-  onSelectTimeout: vi.fn(),
   onSeek: vi.fn().mockResolvedValue(undefined),
   onSeekPreview: vi.fn(),
   onGetPlaybackInfo: vi
@@ -176,7 +172,6 @@ describe('TTSPlayerSheet', () => {
     // by one test leaks into the next.
     delete viewSettings['ttsVoice'];
     delete viewSettings['ttsUseNarration'];
-    delete viewSettings['ttsPauseAfterSentence'];
     getBookData.mockReturnValue({
       book: { title: 'Alice in Wonderland', coverImageUrl: null },
     });
@@ -198,13 +193,13 @@ describe('TTSPlayerSheet', () => {
     });
     const { rerender } = render(<TTSPlayerSheet {...props} />);
     // Transport waits for the clients: a pause now would be undone by startup.
-    expect((screen.getByLabelText('Previous Paragraph') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Previous Chapter') as HTMLButtonElement).disabled).toBe(true);
     props.onGetVoices.mockResolvedValue(voiceGroups);
     props.onGetVoiceId.mockReturnValue('ava');
     rerender(<TTSPlayerSheet {...props} clientsReady />);
     expect(await waitFor(() => screen.getByText('Ava'))).toBeTruthy();
     expect(props.onGetVoices).toHaveBeenCalledTimes(2);
-    expect((screen.getByLabelText('Previous Paragraph') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Previous Chapter') as HTMLButtonElement).disabled).toBe(false);
   });
 
   test('a voice list that arrives after a newer one is discarded', async () => {
@@ -229,11 +224,11 @@ describe('TTSPlayerSheet', () => {
     expect(screen.getByText('Alice in Wonderland')).toBeTruthy();
     expect(screen.getByText('Chapter 5')).toBeTruthy();
     expect(screen.getByRole('slider')).toBeTruthy();
-    expect(screen.getByLabelText('Previous Paragraph')).toBeTruthy();
-    expect(screen.getByLabelText('Next Paragraph')).toBeTruthy();
-    // Compact one-row controls: speed / voice / sleep timer buttons.
+    expect(screen.getByLabelText('Previous Chapter')).toBeTruthy();
+    expect(screen.getByLabelText('Next Chapter')).toBeTruthy();
+    // One row under the transport: speed and voice, and nothing else.
     expect(screen.getByLabelText('Speed')).toBeTruthy();
-    expect(screen.getByLabelText('Sleep Timer')).toBeTruthy();
+    expect(screen.queryByLabelText('Sleep Timer')).toBeNull();
     expect(await waitFor(() => screen.getByText('Ava'))).toBeTruthy(); // voice button caption
     // The main view carries no header label (vertical space).
     expect(screen.queryByText('Read Aloud')).toBeNull();
@@ -356,70 +351,40 @@ describe('TTSPlayerSheet', () => {
     expect(screen.getByText(/5:00 left in chapter/)).toBeTruthy();
   });
 
-  test('transport buttons pass paragraph/sentence semantics', () => {
+  test('the transport is previous chapter, back 30, play, forward 30, next chapter', () => {
     const props = makeProps();
     render(<TTSPlayerSheet {...props} />);
-    fireEvent.click(screen.getByLabelText('Previous Paragraph'));
-    expect(props.onBackward).toHaveBeenCalledWith(false);
-    fireEvent.click(screen.getByLabelText('Previous Sentence'));
-    expect(props.onBackward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Next Sentence'));
-    expect(props.onForward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Next Paragraph'));
-    expect(props.onForward).toHaveBeenCalledWith(false);
-  });
-
-  test('toggles sentence-by-sentence as a non-style view setting', () => {
-    render(<TTSPlayerSheet {...makeProps()} />);
-    const toggle = screen.getByLabelText('Pause After Each Sentence');
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(toggle);
-    expect(saveViewSettings).toHaveBeenCalledWith(
-      envConfig,
-      'b1',
-      'ttsPauseAfterSentence',
-      true,
-      false,
-      false,
-    );
-  });
-
-  test('the A-B button names its next step and toggles the loop', () => {
-    const props = makeProps();
-    const { rerender } = render(<TTSPlayerSheet {...props} />);
-    fireEvent.click(screen.getByLabelText('Set Repeat Start (A)'));
-    expect(props.onToggleLoop).toHaveBeenCalledTimes(1);
-    rerender(<TTSPlayerSheet {...props} loopState='a' />);
-    expect(screen.getByLabelText('Set Repeat End (B)')).toBeTruthy();
-    rerender(<TTSPlayerSheet {...props} loopState='ab' />);
-    expect(screen.getByLabelText('Clear A-B Repeat')).toBeTruthy();
-  });
-
-  test('a paired audiobook has no sentence modes', () => {
-    render(<TTSPlayerSheet {...makeProps({ audioTransport: true })} />);
-    expect(screen.queryByLabelText('Pause After Each Sentence')).toBeNull();
-    expect(screen.queryByLabelText('Set Repeat Start (A)')).toBeNull();
-  });
-
-  test('a paired audiobook gets seek and chapter transport with the same step semantics', () => {
-    const props = makeProps({ audioTransport: true });
-    render(<TTSPlayerSheet {...props} />);
-    for (const label of [
-      'Previous Paragraph',
-      'Previous Sentence',
-      'Next Sentence',
-      'Next Paragraph',
-    ]) {
-      expect(screen.queryByLabelText(label)).toBeNull();
-    }
+    const row = screen.getByLabelText('Pause').parentElement!;
+    expect(Array.from(row.children, (el) => el.getAttribute('aria-label'))).toEqual([
+      'Previous Chapter',
+      'Back 30 Seconds',
+      'Pause',
+      'Forward 30 Seconds',
+      'Next Chapter',
+    ]);
     fireEvent.click(screen.getByLabelText('Previous Chapter'));
-    expect(props.onBackward).toHaveBeenCalledWith(false);
-    fireEvent.click(screen.getByLabelText('Back 15 Seconds'));
-    expect(props.onBackward).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByLabelText('Forward 30 Seconds'));
-    expect(props.onForward).toHaveBeenCalledWith(true);
+    expect(props.onStepChapter).toHaveBeenLastCalledWith(-1);
     fireEvent.click(screen.getByLabelText('Next Chapter'));
-    expect(props.onForward).toHaveBeenCalledWith(false);
+    expect(props.onStepChapter).toHaveBeenLastCalledWith(1);
+    fireEvent.click(screen.getByLabelText('Back 30 Seconds'));
+    expect(props.onSkipTime).toHaveBeenLastCalledWith(-1);
+    fireEvent.click(screen.getByLabelText('Forward 30 Seconds'));
+    expect(props.onSkipTime).toHaveBeenLastCalledWith(1);
+  });
+
+  test('the chapter name opens the chapter list, and choosing one plays it', async () => {
+    const chapters = [
+      { label: 'I. Down the Rabbit-Hole', depth: 0, sectionIndex: 1 },
+      { label: 'II. The Pool of Tears', depth: 0, sectionIndex: 1 },
+    ];
+    const props = makeProps({
+      onGetChapters: vi.fn().mockResolvedValue({ chapters, current: chapters[0] }),
+    });
+    render(<TTSPlayerSheet {...props} />);
+    fireEvent.click(await waitFor(() => screen.getByText('I. Down the Rabbit-Hole')));
+    fireEvent.click(screen.getByText('II. The Pool of Tears'));
+    expect(props.onGoToChapter).toHaveBeenCalledWith(chapters[1]);
+    expect(screen.getByLabelText('Next Chapter')).toBeTruthy();
   });
 
   test('main view offers a close button since desktop has no drag handle', () => {
@@ -559,7 +524,7 @@ describe('TTSPlayerSheet', () => {
       <TTSPlayerSheet {...makeProps({ supportsLyrics: true, onGetLyrics })} />,
     );
     await waitFor(() => expect(onGetLyrics).toHaveBeenCalled());
-    await waitFor(() => expect(container.querySelector('img')?.className).toContain('h-32'));
+    await waitFor(() => expect(container.querySelector('img')?.className).toContain('h-44'));
   });
 
   test('an engine without sentence alignment never asks for a transcript', async () => {
@@ -600,15 +565,6 @@ describe('TTSPlayerSheet', () => {
     fireEvent.click(await waitFor(() => screen.getByText('Guy')));
     expect(props.onSetVoice).toHaveBeenCalledWith('guy', 'en-US');
     expect(viewSettings['ttsVoice']).toBe('guy');
-  });
-
-  test('timer button drills into the timer list and selects a timeout', async () => {
-    const props = makeProps();
-    render(<TTSPlayerSheet {...props} />);
-    fireEvent.click(screen.getByLabelText('Sleep Timer'));
-    // The translation mock interpolates, so options render as real labels.
-    fireEvent.click(screen.getByText('30 minutes'));
-    expect(props.onSelectTimeout).toHaveBeenCalledWith('b1', 1800);
   });
 
   const makeDownloads = (over: Record<string, unknown> = {}) => ({
@@ -872,7 +828,7 @@ describe('TTSPlayerSheet', () => {
     expect(await waitFor(() => screen.getByText('Guy'))).toBeTruthy();
     rerender(<TTSPlayerSheet {...props} isOpen={false} />);
     rerender(<TTSPlayerSheet {...props} isOpen={true} />);
-    expect(screen.getByLabelText('Previous Paragraph')).toBeTruthy();
+    expect(screen.getByLabelText('Previous Chapter')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Guy' })).toBeNull();
   });
 });

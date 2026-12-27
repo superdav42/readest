@@ -49,7 +49,9 @@ const TTSControl: React.FC<TTSControlProps> = ({ bookKey, gridInsets }) => {
   const isEink = viewSettings?.isEink ?? false;
   const playerStyle = viewSettings?.ttsPlayerStyle ?? 'full';
   const hasTimeline = tts.ttsClientsInited && tts.handleSupportsPlaybackInfo();
-  const audioTransport = tts.ttsClientsInited && tts.audioTransport;
+  // Voices with an audio clock skip by time; the others only by sentence. Assumed while the
+  // voices load, so the buttons do not change under the reader's finger.
+  const timeSkip = !tts.ttsClientsInited || hasTimeline;
   const miniPlayerMounted = tts.showIndicator && !showPlayerSheet;
   const buffering = !tts.ttsClientsInited || tts.buffering;
   const miniPlayerVisible = useMiniPlayerAutoHide(
@@ -125,13 +127,12 @@ const TTSControl: React.FC<TTSControlProps> = ({ bookKey, gridInsets }) => {
           isEink={isEink}
           visible={miniPlayerVisible}
           hasTimeline={hasTimeline}
-          audioTransport={audioTransport}
-          timeoutTimestamp={tts.timeoutTimestamp}
+          timeSkip={timeSkip}
           chapterRemainingSec={tts.chapterRemainingSec}
           gridInsets={gridInsets}
           onTogglePlay={tts.handleTogglePlay}
-          onBackward={tts.handleBackward}
-          onForward={tts.handleForward}
+          onSkipTime={tts.handleSkipTime}
+          onStepChapter={tts.handleStepChapter}
           onStop={handleStop}
           onExpand={handleExpand}
           onGetPlaybackInfo={tts.handleGetPlaybackInfo}
@@ -145,22 +146,18 @@ const TTSControl: React.FC<TTSControlProps> = ({ bookKey, gridInsets }) => {
           ttsLang={tts.ttsLang}
           isPlaying={tts.isPlaying}
           hasTimeline={hasTimeline}
-          audioTransport={audioTransport}
-          timeoutOption={tts.timeoutOption}
-          timeoutTimestamp={tts.timeoutTimestamp}
+          timeSkip={timeSkip}
           chapterRemainingSec={tts.chapterRemainingSec}
           onClose={() => setShowPlayerSheet(false)}
           onTogglePlay={tts.handleTogglePlay}
-          onBackward={tts.handleBackward}
-          onForward={tts.handleForward}
-          loopState={tts.loopState}
-          onToggleLoop={tts.handleToggleLoop}
-          onGetLyricLoopRange={tts.handleGetLyricLoopRange}
+          onSkipTime={tts.handleSkipTime}
+          onStepChapter={tts.handleStepChapter}
+          onGetChapters={tts.handleGetChapters}
+          onGoToChapter={tts.handleGoToChapter}
           onSetRate={tts.handleSetRate}
           onGetVoices={tts.handleGetVoices}
           onSetVoice={tts.handleSetVoice}
           onGetVoiceId={tts.handleGetVoiceId}
-          onSelectTimeout={tts.handleSelectTimeout}
           onSeek={tts.handleSeekTo}
           onSeekPreview={tts.handleSeekPreview}
           onGetPlaybackInfo={tts.handleGetPlaybackInfo}

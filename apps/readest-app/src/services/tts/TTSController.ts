@@ -91,6 +91,13 @@ import { playedShare } from '@/services/listen/finished';
 import { savedTrackSource } from './voiceOffline';
 import { SKIP_BACKWARD_SEC, SKIP_FORWARD_SEC } from '@/services/playback/playbackSource';
 import {
+  CHAPTER_RESTART_SEC,
+  chapterStart,
+  listNarrationChapters,
+  startsBeforeEndOf,
+  type NarrationChapter,
+} from './narrationChapters';
+import {
   stripInlineReadingAnnotations,
   stripInlineReadingAnnotationsFromSSML,
 } from './inlineAnnotations';
@@ -270,6 +277,12 @@ export class TTSController extends EventTarget {
   // Bumped whenever a different document is read: the lyric sheet's identity,
   // since a section read in chunks changes document but not section index.
   #ttsDocSheet = 0;
+  // Gutenberg AI fork: the book's chapters, and the whole document of a section read in chunks
+  // (a chunk lacks the anchors of the others).
+  #chapters: { book: FoliateView['book']; list: Promise<NarrationChapter[]> } | null = null;
+  #wholeSection: { index: number; doc: Document } | null = null;
+  // The player's skips run one after another, so quick taps add up.
+  #transport: Promise<unknown> = Promise.resolve();
   #ttsGranularity: TTSGranularity = 'sentence';
   #skipInlineAnnotations = false;
 
@@ -1650,6 +1663,215 @@ export class TTSController extends EventTarget {
     const info = this.getPlaybackInfo();
     if (!info) return;
     await this.seekToTime(info.position + seconds / this.ttsRate);
+  }
+
+  #queueTransport<T>(step: () => Promise<T>): Promise<T> {
+    const run = this.#transport.then(step);
+    this.#transport = run.catch(() => {});
+    return run;
+  }
+
+  // Gutenberg AI fork: the player's 30-second buttons, for any voice with an audio clock; the
+  // others step by sentence. Unlike a seek, a skip crosses into the neighboring section.
+  skipTime(direction: 1 | -1): Promise<boolean> {
+    return this.#queueTransport(async () => {
+      if (this.usesAudioTransport() || !this.supportsPlaybackInfo()) {
+        await (direction > 0 ? this.forward(true) : this.backward(true));
+        return true;
+      }
+      await this.initViewTTS();
+      await this.ensureTimeline();
+      const info = this.getPlaybackInfo();
+      if (!info) return false;
+      const step = (direction > 0 ? SKIP_FORWARD_SEC : SKIP_BACKWARD_SEC) / this.ttsRate;
+      const target = info.position + direction * step;
+      const beyond = direction > 0 ? target - info.duration : -target;
+      if (beyond < 0 || !this.#hasAdjacentText(direction)) {
+        await this.seekToTime(Math.max(target, 0));
+        return true;
+      }
+      const isPlaying = await this.#stopForMove(direction);
+      const entered = await (direction > 0
+        ? this.#initTTSForNextSection()
+        : this.#initTTSForPrevSection());
+      if (!entered) return false;
+      const timeline = await this.ensureTimeline();
+      const seconds = direction > 0 ? beyond : (timeline?.getDuration() ?? 0) - beyond;
+      const located = timeline?.sentenceAtTime(seconds);
+      if (located) await this.#resumeAt(located, located.sentence.range, isPlaying);
+      else await this.#handleNavigationWithSSML(this.#getTts()?.start(), isPlaying);
+      return true;
+    });
+  }
+
+  async #stopForMove(direction: 1 | -1): Promise<boolean> {
+    const isPlaying = this.state === 'playing';
+    await this.stop(isPlaying);
+    if (!isPlaying) this.state = direction > 0 ? 'forward-paused' : 'backward-paused';
+    return isPlaying;
+  }
+
+  // Whether there is more to read in that direction (narration may end before the book does).
+  #hasAdjacentText(direction: 1 | -1): boolean {
+    if (this.#adjacentChunkAnchor(direction)) return true;
+    const index = this.#ttsSectionIndex + direction;
+    if (index < 0 || index >= (this.view.book.sections?.length ?? 0)) return false;
+    return (
+      !this.narrationActive || this.#findNarratedSection(this.view.book, index, direction) !== -1
+    );
+  }
+
+  /** The chapters that can be played now: those in a section the voice reads. */
+  async getChapters(): Promise<NarrationChapter[]> {
+    const { book } = this.view;
+    if (this.#chapters?.book !== book) {
+      const list = listNarrationChapters(book, (href) => this.view.resolveNavigation(href));
+      this.#chapters = { book, list };
+      this.#wholeSection = null;
+    }
+    const chapters = await this.#chapters!.list;
+    if (!this.narrationActive) return chapters;
+    return chapters.filter(
+      ({ sectionIndex }) => this.#findNarratedSection(book, sectionIndex, 1) === sectionIndex,
+    );
+  }
+
+  /** The chapter being read, or null before the first one. */
+  async getCurrentChapter(): Promise<NarrationChapter | null> {
+    const chapters = await this.getChapters();
+    return chapters[await this.#currentChapterIndex(chapters)] ?? null;
+  }
+
+  // The sentence being read, or the first of a section not started yet.
+  #currentRange(): Range | null {
+    const range = this.#getTts()?.getLastRange();
+    if (range) return range;
+    if (this.#timelineSectionIndex !== this.#ttsSectionIndex) return null;
+    return (
+      this.#sectionTimeline?.sentenceAt(Math.max(this.#currentSentenceIndex, 0))?.range ?? null
+    );
+  }
+
+  // Index of the last chapter that has begun, or -1.
+  async #currentChapterIndex(chapters: NarrationChapter[]): Promise<number> {
+    const section = this.#ttsSectionIndex;
+    if (section < 0) return -1;
+    let doc = this.#ttsDoc;
+    let range = this.#currentRange();
+    const chunked = !!(this.#adjacentChunkAnchor(1) || this.#adjacentChunkAnchor(-1));
+    if (chunked && range && chapters.some((c) => c.sectionIndex === section && c.anchor)) {
+      const cfi = this.#cfiOf(range);
+      doc = await this.#wholeSectionDoc(section);
+      try {
+        range = cfi && doc ? this.view.resolveCFI(cfi).anchor(doc) : null;
+      } catch {
+        range = null;
+      }
+    }
+    let current = -1;
+    for (const [index, chapter] of chapters.entries()) {
+      if (chapter.sectionIndex > section) break;
+      if (chapter.sectionIndex === section && chapter.anchor) {
+        const start = doc && chapterStart(doc, chapter);
+        if (!start || !range || !startsBeforeEndOf(start, range)) continue;
+      }
+      current = index;
+    }
+    return current;
+  }
+
+  async #wholeSectionDoc(index: number): Promise<Document | null> {
+    if (this.#wholeSection?.index !== index) {
+      const section = this.view.book.sections?.[index];
+      if (!section?.createDocument) return null;
+      this.#wholeSection = { index, doc: await this.#createSectionDoc(section) };
+    }
+    return this.#wholeSection.doc;
+  }
+
+  // Gutenberg AI fork: the player's previous/next chapter buttons. Previous restarts a chapter
+  // heard for more than a moment. Resolves false at the first and last chapter.
+  stepChapter(direction: 1 | -1): Promise<boolean> {
+    return this.#queueTransport(async () => {
+      if (this.usesAudioTransport()) {
+        await this.#stepAudioChapter(direction);
+        return true;
+      }
+      await this.initViewTTS();
+      await this.ensureTimeline();
+      const chapters = await this.getChapters();
+      const current = await this.#currentChapterIndex(chapters);
+      if (direction > 0) {
+        const next = chapters[current + 1];
+        return !!next && (await this.#playChapter(next, 1));
+      }
+      const chapter = chapters[current];
+      if (!chapter) return false;
+      const previous = chapters[current - 1];
+      const restart = !previous || this.#secondsInto(chapter) > CHAPTER_RESTART_SEC;
+      return await this.#playChapter(restart ? chapter : previous, -1);
+    });
+  }
+
+  /** Move to a chapter of getChapters(); a paused session stays paused. */
+  goToChapter(chapter: NarrationChapter): Promise<boolean> {
+    return this.#queueTransport(async () => {
+      await this.initViewTTS();
+      return this.#playChapter(chapter, chapter.sectionIndex < this.#ttsSectionIndex ? -1 : 1);
+    });
+  }
+
+  // Seconds heard since a chapter began; unbounded when it began in an earlier document.
+  #secondsInto(chapter: NarrationChapter): number {
+    const info = this.getPlaybackInfo();
+    if (!info) return 0;
+    const start = this.#locateChapter(chapter);
+    return start
+      ? info.position - (this.#sectionTimeline?.positionAt(start.index) ?? 0)
+      : Number.POSITIVE_INFINITY;
+  }
+
+  // The first sentence of a chapter in the document being read, once its timeline is built.
+  #locateChapter(chapter: NarrationChapter): { index: number; range: Range } | null {
+    const doc = this.#ttsDoc;
+    const timeline = this.#sectionTimeline;
+    if (!doc || !timeline || this.#timelineSectionIndex !== chapter.sectionIndex) return null;
+    if (this.#ttsSectionIndex !== chapter.sectionIndex) return null;
+    // Only the first chunk of a section holds its start.
+    if (!chapter.anchor && this.#adjacentChunkAnchor(-1)) return null;
+    const start = chapterStart(doc, chapter);
+    if (!start) return null;
+    for (let index = 0; index < timeline.length; index++) {
+      const { range } = timeline.sentenceAt(index)!;
+      if (startsBeforeEndOf(start, range)) return { index, range };
+    }
+    return null;
+  }
+
+  async #playChapter(chapter: NarrationChapter, direction: 1 | -1): Promise<boolean> {
+    await this.ensureTimeline();
+    let located = this.#locateChapter(chapter);
+    const isPlaying = await this.#stopForMove(direction);
+    if (!located) {
+      // Render the chapter itself: a section read in chunks has only the part on screen.
+      if (this.#attached) {
+        const anchor = chapter.anchor && ((doc: Document) => chapterStart(doc, chapter)!);
+        await this.view.renderer.goTo({ index: chapter.sectionIndex, anchor: anchor ?? 0 });
+      }
+      if (!(await this.#initTTSForSection(chapter.sectionIndex))) return false;
+      await this.ensureTimeline();
+      located = this.#locateChapter(chapter);
+    }
+    if (located) {
+      await this.#resumeAt({ index: located.index, withinMediaSec: 0 }, located.range, isPlaying);
+      return true;
+    }
+    // No audio clock, so no timeline: start from the text itself.
+    const start = this.#ttsDoc && chapterStart(this.#ttsDoc, chapter);
+    const tts = this.#getTts();
+    const ssml = chapter.anchor && start ? tts?.from(start) : tts?.start();
+    await this.#handleNavigationWithSSML(ssml, isPlaying);
+    return true;
   }
 
   // The recording position now sounding: the clip of the current mark plus

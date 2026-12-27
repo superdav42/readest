@@ -486,28 +486,6 @@ describe('PlayerView picker sheets', () => {
     expect(screen.getByTestId('scrubber')).toBeTruthy();
   });
 
-  it('opens the Sleep Timer picker and selecting an option applies it and closes the sheet', () => {
-    const controller = audiobookOf('ep1');
-    render(
-      <PlayerView
-        book={book}
-        bookKey='h1-ep1'
-        controller={asController(controller)}
-        onGoBack={vi.fn()}
-        onSelectEpisode={vi.fn()}
-        pendingEpisodeId={null}
-      />,
-    );
-
-    fireEvent.click(screen.getByLabelText('Sleep Timer'));
-    expect(screen.getByRole('dialog')).toBeTruthy();
-
-    fireEvent.click(screen.getByText('End of Chapter'));
-
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByTestId('scrubber')).toBeTruthy();
-  });
-
   it('opens the Chapters picker and tapping a chapter seeks and closes the sheet', () => {
     const controller = audiobookOf('ep1');
     const seekSpy = vi.spyOn(controller, 'seekToChapter');

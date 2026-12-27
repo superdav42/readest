@@ -36,11 +36,9 @@ export interface PlaybackInfo {
   measuredFraction: number;
 }
 
-// The transport's time skips, shared by the audiobook player and a paired
-// audiobook read along: a long hop forward, a shorter one back to re-hear the
-// phrase just missed.
+// The transport's time skips, shared by every player surface.
 export const SKIP_FORWARD_SEC = 30;
-export const SKIP_BACKWARD_SEC = 15;
+export const SKIP_BACKWARD_SEC = 30;
 
 /**
  * The narrow surface ttsMediaBridge and TTSSessionManager consume.
@@ -61,6 +59,13 @@ export interface PlaybackSource extends EventTarget {
   pause(): Promise<void>;
   forward(byMark?: boolean): Promise<void>;
   backward(byMark?: boolean): Promise<void>;
+  /**
+   * Gutenberg AI fork: the player buttons' steps, for a source whose forward/backward move by
+   * text. Resolves false when there is nowhere to go. A source without them already moves by
+   * time and chapter.
+   */
+  skipTime?(direction: 1 | -1): Promise<boolean>;
+  stepChapter?(direction: 1 | -1): Promise<boolean>;
   setRate(rate: number): Promise<void>;
   seekToTime(seconds: number): Promise<void>;
   ensureTimeline(): Promise<unknown>;

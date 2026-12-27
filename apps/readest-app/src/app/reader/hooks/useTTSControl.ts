@@ -18,12 +18,12 @@ import {
   TTSHighlightOptions,
   TTSVoicesGroup,
 } from '@/services/tts';
+import type { NarrationChapter } from '@/services/tts/narrationChapters';
 import { DEFAULT_SENTENCE_GAP_SEC } from '@/services/tts/EdgeTTSClient';
 import {
   DEFAULT_PARAGRAPH_GAP_SEC,
   NarrationNotReachedError,
   NarrationUnavailableError,
-  TTSLoopState,
 } from '@/services/tts/TTSController';
 import {
   fetchWorkVoices,
@@ -60,7 +60,6 @@ import {
   asTTSController,
   getBookHashFromKey,
   ttsSessionManager,
-  TTS_STOP_AT_CHAPTER_END,
 } from '@/services/tts/TTSSessionManager';
 import { getAnnotationOverlayColor } from '../utils/annotatorUtil';
 
@@ -109,9 +108,6 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
   const [buffering, setBuffering] = useState(false);
   const [showBackToCurrentTTSLocation, setShowBackToCurrentTTSLocation] = useState(false);
 
-  const [timeoutOption, setTimeoutOption] = useState(0);
-  const [timeoutTimestamp, setTimeoutTimestamp] = useState(0);
-
   const followingTTSLocationRef = useRef(true);
   const sectionChangingTimestampRef = useRef(0);
   const pageFollowTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -131,20 +127,12 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
   const [ttsClientsInited, setTtsClientsInitialized] = useState(false);
   // Gutenberg AI fork: delete a finished audiobook (not its notes) when the reader leaves it.
   useFinishedCleanup(bookKey, ttsController);
-  // Whether the transport steps by recording time and audiobook chapter
-  // (paired audiobook) rather than by sentence and paragraph. State, not a
-  // per-render read of the controller: an adopted session flips
-  // ttsClientsInited before its attach resolves, and the mini player would
-  // otherwise keep that first render's sentence labels.
-  const [audioTransport, setAudioTransport] = useState(false);
-  // Both flags read the active client's capabilities, which change with the
-  // voice (a book's own narrator is a voice), so they are state rather than a
+  // Reads the active client's capabilities, which change with the voice (a
+  // book's own narrator is a voice), so it is state rather than a
   // render-time probe: switching voices has to redraw the player.
   const [supportsLyrics, setSupportsLyrics] = useState(false);
-  const [loopState, setLoopState] = useState<TTSLoopState>('off');
   const syncClientCapabilities = useCallback(() => {
     const controller = ttsControllerRef.current;
-    setAudioTransport(controller?.usesAudioTransport() ?? false);
     setSupportsLyrics(controller?.supportsLyrics() ?? false);
   }, []);
 
@@ -301,8 +289,6 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       setShowIndicator(false);
       setShowBackToCurrentTTSLocation(false);
       setTTSEnabled(bookKey, false);
-      setTimeoutOption(0);
-      setTimeoutTimestamp(0);
       onRequestHidePanel?.();
     };
     ttsSessionManager.addEventListener('session-changed', onSessionChanged);
@@ -370,14 +356,6 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
         setIsPlaying(!paused);
         setIsPaused(paused);
         emitPlaybackState(paused ? 'paused' : 'playing');
-        if (ttsSessionManager.getStopAtChapterEnd()) {
-          setTimeoutOption(TTS_STOP_AT_CHAPTER_END);
-          setTimeoutTimestamp(0);
-        } else {
-          const timer = ttsSessionManager.getSleepTimer();
-          setTimeoutOption(timer?.timeoutSec ?? 0);
-          setTimeoutTimestamp(timer?.firesAt ?? 0);
-        }
         const bookData = getBookData(bookKey);
         if (bookData?.book) {
           ttsSessionManager.adopt(bookKey, {
@@ -901,16 +879,6 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     }
   }, [viewSettings?.ttsHighlightGranularity]);
 
-  // Keyed on the controller too, so a new or adopted session picks it up.
-  useEffect(() => {
-    if (!ttsController) return;
-    ttsController.pauseAfterSentence = viewSettings?.ttsPauseAfterSentence ?? false;
-  }, [ttsController, viewSettings?.ttsPauseAfterSentence]);
-
-  useEffect(() => {
-    setLoopState(ttsController?.loopState ?? 'off');
-  }, [ttsController]);
-
   useEffect(() => {
     ttsControllerRef.current?.setSkipInlineAnnotations(
       viewSettings?.ttsSkipInlineAnnotations ?? false,
@@ -1029,7 +997,6 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
         // .playback/.spokenAudio). The old call set .mixWithOthers, which
         // disqualifies the app from Now Playing and fought the claim.
         setTtsClientsInitialized(false);
-        setAudioTransport(false);
         setSupportsLyrics(false);
 
         // Show the mini player immediately, in the "playing" state: client
@@ -1063,19 +1030,6 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
           metadataMode: viewSettings.ttsMediaMetadata ?? 'sentence',
           getSectionLabel: () => getProgress(bookKey)?.sectionLabel,
         });
-        // Reflect a standing "End of Chapter" preference (or an already-armed
-        // numeric timer) on the button immediately, rather than waiting for
-        // the next stop/reattach cycle to notice it.
-        if (ttsSessionManager.getStopAtChapterEnd()) {
-          setTimeoutOption(TTS_STOP_AT_CHAPTER_END);
-          setTimeoutTimestamp(0);
-        } else {
-          const timer = ttsSessionManager.getSleepTimer();
-          if (timer) {
-            setTimeoutOption(timer.timeoutSec);
-            setTimeoutTimestamp(timer.firesAt);
-          }
-        }
 
         // Gutenberg AI fork: read-along voices of a library text edition (LibriVox, dramatized,
         // AI). Like pairedAudiobook, set before init() so it decides what plays.
@@ -1413,28 +1367,27 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     }
   }, [isPlaying, isPaused]);
 
-  const handleBackward = useCallback(async (byMark = false) => {
-    const ttsController = ttsControllerRef.current;
-    if (ttsController) {
-      await ttsController.backward(byMark);
-    }
+  // The player buttons: 30 seconds, or one chapter.
+  const handleSkipTime = useCallback(async (direction: 1 | -1) => {
+    await ttsControllerRef.current?.skipTime(direction);
   }, []);
 
-  const handleForward = useCallback(async (byMark = false) => {
-    const ttsController = ttsControllerRef.current;
-    if (ttsController) {
-      await ttsController.forward(byMark);
-    }
+  const handleStepChapter = useCallback(async (direction: 1 | -1) => {
+    await ttsControllerRef.current?.stepChapter(direction);
   }, []);
 
-  const handleGetLyricLoopRange = useCallback(
-    () => ttsControllerRef.current?.getLyricLoopRange() ?? null,
-    [],
-  );
-
-  const handleToggleLoop = useCallback(() => {
+  const handleGetChapters = useCallback(async () => {
     const ttsController = ttsControllerRef.current;
-    if (ttsController) setLoopState(ttsController.toggleLoopPoint());
+    if (!ttsController) return { chapters: [], current: null };
+    const [chapters, current] = await Promise.all([
+      ttsController.getChapters(),
+      ttsController.getCurrentChapter(),
+    ]);
+    return { chapters, current };
+  }, []);
+
+  const handleGoToChapter = useCallback(async (chapter: NarrationChapter) => {
+    await ttsControllerRef.current?.goToChapter(chapter);
   }, []);
 
   const handlePause = useCallback(async () => {
@@ -1550,24 +1503,6 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     return '';
   };
 
-  // The timer lives in the session manager so it survives reader unmount and
-  // stops a background session (a hook-local timer would fire into a dead
-  // closure and orphan the audio). TTS_STOP_AT_CHAPTER_END is a sentinel
-  // sharing this same picker/option list - "stop when the current chapter
-  // ends" instead of a fixed duration - so it's routed to the manager's
-  // chapter-end mode instead of the numeric setSleepTimer.
-  const handleSelectTimeout = (_bookKey: string, value: number) => {
-    setTimeoutOption(value);
-    if (value === TTS_STOP_AT_CHAPTER_END) {
-      ttsSessionManager.setStopAtChapterEnd(true);
-      setTimeoutTimestamp(0);
-    } else {
-      ttsSessionManager.setStopAtChapterEnd(false);
-      ttsSessionManager.setSleepTimer(value);
-      setTimeoutTimestamp(value > 0 ? Date.now() + value * 1000 : 0);
-    }
-  };
-
   const refreshTtsLang = useCallback(() => {
     const speakingLang = ttsControllerRef.current?.getSpeakingLang();
     if (speakingLang) {
@@ -1584,23 +1519,19 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     isTTSActive: ttsController !== null,
     showIndicator,
     showBackToCurrentTTSLocation,
-    timeoutOption,
-    timeoutTimestamp,
     chapterRemainingSec: ttsTime.chapterRemainingSec,
     bookRemainingSec: ttsTime.bookRemainingSec,
     finishAtTimestamp: ttsTime.finishAtTimestamp,
     handleTogglePlay,
-    handleBackward,
-    handleForward,
-    handleToggleLoop,
-    handleGetLyricLoopRange,
-    loopState,
+    handleSkipTime,
+    handleStepChapter,
+    handleGetChapters,
+    handleGoToChapter,
     handlePause,
     handleSetRate,
     handleSetVoice,
     handleGetVoices,
     handleGetVoiceId,
-    handleSelectTimeout,
     handleBackToCurrentTTSLocation,
     handleSeekTo,
     handleSeekPreview,
@@ -1610,7 +1541,6 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     handleGetLyricActiveIndex,
     handleGetLyricPage,
     handlePlayFromLyric,
-    audioTransport,
     supportsLyrics,
     buffering,
     refreshTtsLang,
