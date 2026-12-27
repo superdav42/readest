@@ -1,5 +1,7 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import { useCallback, useEffect, useRef } from 'react';
 import { useEnv } from '@/context/EnvContext';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { useABSServerStore } from '@/store/absServerStore';
 import { backfillAbsCovers, syncAllAbsServers } from '@/services/audiobookshelf/librarySync';
 import { eventDispatcher } from '@/utils/event';
@@ -26,6 +28,8 @@ export function useABSSync() {
   const checkABSServers = useCallback(async () => {
     if (!appService) return;
     if (isSyncingRef.current) return;
+    // A shared library is the only source of books: no media server is synced.
+    if (isSharedLibraryOnly()) return;
     // On a fresh boot nothing has hydrated useABSServerStore yet (no
     // IntegrationsPanel mount, no replica pull), so the empty-store no-op
     // below must only fire after hydration has actually run at least once.

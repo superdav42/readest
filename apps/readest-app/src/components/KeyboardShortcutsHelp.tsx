@@ -5,21 +5,24 @@ import { isMacPlatform } from '@/services/environment';
 import { getShortcutsForDisplay, ShortcutAction } from '@/helpers/shortcuts';
 import { formatKeyForDisplay } from '@/utils/shortcutKeys';
 import { isIndependentDeployment } from '@/utils/appBrand';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import useShortcuts from '@/hooks/useShortcuts';
 import Dialog from './Dialog';
 import Link from './Link';
-
-const HIDDEN_PROOFREAD_SHORTCUTS = new Set<ShortcutAction>(['onProofreadSelection']);
 
 export const KeyboardShortcutsHelp = () => {
   const _ = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const isMac = isMacPlatform();
   const proofreadEnabled = !isIndependentDeployment();
-  const getSections = useCallback(
-    () => getShortcutsForDisplay(isMac, proofreadEnabled ? undefined : HIDDEN_PROOFREAD_SHORTCUTS),
-    [isMac, proofreadEnabled],
-  );
+  // A shared library is the only source of books: there are no files to open.
+  const openBooksEnabled = !isSharedLibraryOnly();
+  const getSections = useCallback(() => {
+    const hidden = new Set<ShortcutAction>();
+    if (!proofreadEnabled) hidden.add('onProofreadSelection');
+    if (!openBooksEnabled) hidden.add('onOpenBooks');
+    return getShortcutsForDisplay(isMac, hidden);
+  }, [isMac, proofreadEnabled, openBooksEnabled]);
 
   const [sections, setSections] = useState(getSections);
 

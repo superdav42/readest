@@ -1,7 +1,9 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 'use client';
 
 import clsx from 'clsx';
 import { useEnv } from '@/context/EnvContext';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
@@ -131,7 +133,12 @@ export function SyncCategoriesSection() {
         </p>
       </div>
       <ul className='border-base-300 divide-base-300 divide-y rounded-lg border'>
-        {SYNC_CATEGORIES.map((category) => {
+        {SYNC_CATEGORIES.filter(
+          // A shared library is the only source of books: no other catalog or media server
+          // can be saved, so there is nothing of that kind to sync.
+          (category) =>
+            !isSharedLibraryOnly() || (category !== 'opds_catalog' && category !== 'abs_server'),
+        ).map((category) => {
           const c = copy[category];
           const on = enabled(category);
           const locked = isSyncCategoryLocked(category);

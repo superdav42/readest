@@ -19,6 +19,7 @@ import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { isMacPlatform } from '@/services/environment';
 import { isIndependentDeployment } from '@/utils/appBrand';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import {
   formatKeyForDisplay,
   getShortcutFromKeyboardEvent,
@@ -56,8 +57,11 @@ const KeyboardShortcutsSettings: React.FC<KeyboardShortcutsSettingsProps> = ({ o
   const _ = useTranslation();
   const isMac = isMacPlatform();
   const proofreadEnabled = !isIndependentDeployment();
+  // A shared library is the only source of books: there are no files to open.
+  const openBooksEnabled = !isSharedLibraryOnly();
   const isVisibleAction = (action: ShortcutAction) =>
-    proofreadEnabled || action !== 'onProofreadSelection';
+    (proofreadEnabled || action !== 'onProofreadSelection') &&
+    (openBooksEnabled || action !== 'onOpenBooks');
   const [shortcuts, setShortcuts] = useState<ShortcutConfig>(loadShortcuts);
   const shortcutsRef = useRef(shortcuts);
   const [listening, setListening] = useState<Recording | null>(null);

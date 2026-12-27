@@ -7,6 +7,7 @@ import {
   getLibraryBrowsePath,
   getBookWorkId,
   getLibrarySearchPath,
+  isLibraryFileUrl,
   isSharedLibraryOnly,
 } from '@/services/gutenbergLibrary';
 import clsx from 'clsx';
@@ -208,7 +209,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const [showStatusAlert, setShowStatusAlert] = useState(false);
   const [showGroupingModal, setShowGroupingModal] = useState(false);
   const [tagBookHashes, setTagBookHashes] = useState<string[] | null>(null);
-  const [importBookUrl] = useState(searchParams?.get('url') || '');
+  const [importBookUrl] = useState(() => {
+    const url = searchParams?.get('url') || '';
+    // A shared library opens only its own files from a `?url=` link.
+    return isSharedLibraryOnly() && !isLibraryFileUrl(url) ? '' : url;
+  });
 
   const abortDeletionRef = useRef(false);
   const selectAllAppliedRef = useRef(false);
@@ -1008,8 +1013,14 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     ],
   );
   const lastShelf = sections.at(-1)?.definition;
+  // A shared library is the only source of books: its tile browses the catalog, and without
+  // a catalog route there is no tile and no import button.
+  const ownBooksOnly = isSharedLibraryOnly();
   const importTile =
-    visibleBooks.length > 0 && lastShelf?.layout === 'grid' && !catalogQuery ? (
+    visibleBooks.length > 0 &&
+    lastShelf?.layout === 'grid' &&
+    !catalogQuery &&
+    (!ownBooksOnly || getLibraryBrowsePath()) ? (
       <div
         className='bookshelf-import-item mx-0 my-2 sm:mx-4 sm:my-4'
         style={
@@ -1018,7 +1029,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             : undefined
         }
       >
-        {isSharedLibraryOnly() && getLibraryBrowsePath() ? (
+        {ownBooksOnly ? (
           <BrowseLibraryButton variant='tile' />
         ) : (
           <button
@@ -1038,7 +1049,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     ) : undefined;
   const importAction = catalogQuery ? (
     <CatalogSearchResults query={catalogQuery} lang={contentLanguage} localWorkIds={localWorkIds} />
-  ) : !importTile ? (
+  ) : !importTile && !ownBooksOnly ? (
     <div className='flex justify-center px-4 py-4'>
       <LibraryImportButton onImport={handleImportBooks} />
     </div>

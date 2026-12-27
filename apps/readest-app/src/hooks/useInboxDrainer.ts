@@ -58,8 +58,9 @@ export function useInboxDrainer(): void {
     if (!user || !appService || runningRef.current) return;
     // Per-device opt-out: this device does not claim/process inbox items.
     if (!isInboxDrainEnabled()) return;
-    // Send to Readest needs the /api/send server routes, which serverless hosting lacks.
-    if (getRuntimeConfig()?.serverless) return;
+    // Send to Readest needs the /api/send server routes, which serverless hosting lacks, and a
+    // shared library is the only source of books: nothing is sent into it.
+    if (getRuntimeConfig()?.serverless || getRuntimeConfig()?.sharedLibraryOnly) return;
     // Throttle: focus, visibility and remounts fire in bursts, so drain (and so
     // claim_inbox_item) at most once a minute.
     if (Date.now() - lastDrainAt < DRAIN_THROTTLE_MS) return;

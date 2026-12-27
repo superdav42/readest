@@ -42,3 +42,9 @@ fork-specific product decisions that should survive future upstream merges.
 - Independent deployments do not expose custom TTS service setup, upgrade prompts, or search results.
   Saved custom endpoints remain stored but are not contacted; recorded and catalog narration, supported
   voices, playback speed, and read-along highlighting remain available.
+- A shared library (`SHARED_LIBRARY_ONLY`) is the only source of books. It shows no Import menu, tile
+  or button, no catalog manager, no Auto Import on File Open, no Backup & Restore and no Open Books
+  shortcut, and it ignores dropped, opened and shared files, shared pages and links, other catalogs,
+  media servers, storage services and nearby devices. Browse, Discover and search lead to the
+  operator's catalog, the one way to add a book. Fonts, dictionaries and background images can still
+  be imported: they are not books. Standard Readest deployments keep every source.

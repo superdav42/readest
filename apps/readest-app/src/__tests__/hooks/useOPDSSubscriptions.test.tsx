@@ -187,4 +187,18 @@ describe('useOPDSSubscriptions', () => {
       vi.useRealTimers();
     }
   });
+
+  test('a shared library never downloads from a subscribed catalog', async () => {
+    window.__READEST_RUNTIME_CONFIG = { sharedLibraryOnly: true };
+    try {
+      useLibraryStore.getState().setLibrary([]);
+
+      renderHook(() => useOPDSSubscriptions());
+      await settle();
+
+      expect(mockedSync).not.toHaveBeenCalled();
+    } finally {
+      delete window.__READEST_RUNTIME_CONFIG;
+    }
+  });
 });

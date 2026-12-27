@@ -1,5 +1,7 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import { useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { getCurrent } from '@tauri-apps/plugin-deep-link';
 import { useEnv } from '@/context/EnvContext';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -99,6 +101,8 @@ export function useOpenShareLink() {
 
   useEffect(() => {
     if (!isTauriAppPlatform() || !appService) return;
+    // A shared library is the only source of books: no book is imported from a share link.
+    if (isSharedLibraryOnly()) return;
 
     const handle = (url: string, coldStart = false) => {
       const parsed = parseShareDeepLink(url);

@@ -29,6 +29,7 @@ import { canToggleFullScreen, tauriHandleSetAlwaysOnTop, toggleFullScreen } from
 import { setAboutDialogVisible } from '@/components/AboutWindow';
 import { getSourceCodeUrl } from '@/utils/sourceOffer';
 import { APP_NAME, isIndependentDeployment } from '@/utils/appBrand';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { setMigrateDataDirDialogVisible } from '@/app/library/components/MigrateDataWindow';
 import { requestStoragePermission } from '@/utils/permission';
 import { saveSysSettings } from '@/helpers/settings';
@@ -58,6 +59,8 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
   const { userProfilePlan, quotas } = useQuotaStats(true);
   const { themeMode, setThemeMode } = useThemeStore();
   const { settings, setSettingsDialogOpen } = useSettingsStore();
+  // A shared library is the only source of books: no file imports, no restore from an archive.
+  const ownBooksOnly = isSharedLibraryOnly();
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(settings.alwaysOnTop);
   const [isAlwaysShowStatusBar, setIsAlwaysShowStatusBar] = useState(settings.alwaysShowStatusBar);
   const [isOpenLastBooks, setIsOpenLastBooks] = useState(settings.openLastBooks);
@@ -390,7 +393,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
         <MenuItem label={_('Sign In')} Icon={PiUserCircle} onClick={handleUserLogin}></MenuItem>
       )}
 
-      {isTauriAppPlatform() && (
+      {isTauriAppPlatform() && !ownBooksOnly && (
         <MenuItem
           label={_('Auto Import on File Open')}
           toggled={isAutoImportBooksOnOpen}
@@ -443,7 +446,9 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
       <hr aria-hidden='true' className='border-base-200 my-1' />
       <MenuItem label={_('Advanced Settings')}>
         <ul className='ms-0 flex flex-col ps-0 before:hidden'>
-          <MenuItem label={_('Backup & Restore')} onClick={handleBackupRestore} />
+          {!ownBooksOnly && (
+            <MenuItem label={_('Backup & Restore')} onClick={handleBackupRestore} />
+          )}
           {appService?.canCustomizeRootDir && (
             <MenuItem label={_('Change Data Location')} onClick={handleSetRootDir} />
           )}

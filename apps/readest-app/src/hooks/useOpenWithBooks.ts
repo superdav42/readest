@@ -1,5 +1,7 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { getAllWindows, getCurrentWindow } from '@tauri-apps/api/window';
 import { useEnv } from '@/context/EnvContext';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -50,6 +52,8 @@ export function useOpenWithBooks() {
 
   useEffect(() => {
     if (!isTauriAppPlatform() || !appService) return;
+    // A shared library is the only source of books: files handed over by the system are ignored.
+    if (isSharedLibraryOnly()) return;
 
     const isFirstWindow = async () => {
       const allWindows = await getAllWindows();

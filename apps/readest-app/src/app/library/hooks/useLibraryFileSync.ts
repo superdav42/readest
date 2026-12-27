@@ -1,5 +1,7 @@
+// Modified 2026-12-26 for the Gutenberg AI fork of Readest (AGPL-3.0); see MODIFICATIONS.md.
 import { useEffect, useMemo, useRef } from 'react';
 import { useEnv } from '@/context/EnvContext';
+import { isSharedLibraryOnly } from '@/services/gutenbergLibrary';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useQuotaStats } from '@/hooks/useQuotaStats';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -38,7 +40,10 @@ export const useLibraryFileSync = () => {
   const libraryLoaded = useLibraryStore((s) => s.libraryLoaded);
   const { userProfilePlan } = useQuotaStats();
 
-  const hasBackends = getActiveFileSyncBackends(settings, userProfilePlan ?? 'free').length > 0;
+  // A shared library is the only source of books: no library is pulled from a storage service.
+  const hasBackends =
+    !isSharedLibraryOnly() &&
+    getActiveFileSyncBackends(settings, userProfilePlan ?? 'free').length > 0;
 
   // Keep one stable debounced trigger that always calls the latest pass (via
   // ref), so it isn't recreated — and lost — on every settings change.
