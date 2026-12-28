@@ -1185,6 +1185,14 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
             workId !== null && !notReached
               ? await requestVoice(workId, lang, 0, 2).catch(() => null)
               : null;
+          if (voiceRequest?.status === 'unavailable' && voiceRequest.reason === 'licence') {
+            eventDispatcher.dispatch('toast', {
+              message: _("This book's licence does not allow narration."),
+              type: 'info',
+              timeout: 5000,
+            });
+            return;
+          }
           if (voiceRequest && voiceRequest.status !== 'unavailable' && workId !== null) {
             sessionStorage.setItem(
               VOICE_WANTED_KEY,
@@ -1224,7 +1232,9 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
           eventDispatcher.dispatch('toast', {
             message: requested
               ? requested.status === 'unsupported'
-                ? _('Narration is not available in this language yet.')
+                ? requested.reason === 'licence'
+                  ? _("This book's licence does not allow narration.")
+                  : _('Narration is not available in this language yet.')
                 : notReached
                   ? _("Narration hasn't reached this chapter yet. It will start here shortly.")
                   : _('Preparing narration — it starts in a few seconds.')

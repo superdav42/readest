@@ -66,9 +66,17 @@ export const useEditionSwitch = (bookKey: string) => {
         const work = await fetchWork(workId, lang);
         if (seq !== switchSeq.current) return; // another language was chosen meanwhile
         if (!work.best) {
-          await requestEdition(workId, lang, 'translation');
+          const noDerivatives =
+            work.source?.no_derivatives === true || work.translation_available === false;
+          const requested = noDerivatives
+            ? null
+            : await requestEdition(workId, lang, 'translation');
           eventDispatcher.dispatch('toast', {
-            message: _('This book is not available in your language yet. It has been requested.'),
+            message:
+              noDerivatives ||
+              (requested?.status === 'unsupported' && requested.reason === 'licence')
+                ? _("This book's licence does not allow translations.")
+                : _('This book is not available in your language yet. It has been requested.'),
             type: 'info',
             timeout: 6000,
           });

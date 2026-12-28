@@ -41,8 +41,40 @@ interface DetailsProps {
   languageName: (code: string) => string;
 }
 
+export const bookSummary = (data: BookPageData): string | null | undefined => {
+  if (!data.source || !data.summary) return data.summary;
+  const paragraphs = data.summary.trim().split(/\n\s*\n/);
+  return paragraphs.slice(0, -1).join('\n\n');
+};
+
 export const Details = ({ workId, data, languageName }: DetailsProps) => {
   const _ = useTranslation();
+  const licence = data.source?.licence_url ? (
+    <a
+      className='underline'
+      href={data.source.licence_url}
+      target='_blank'
+      rel='noopener noreferrer'
+    >
+      {data.source.licence}
+    </a>
+  ) : (
+    data.source?.licence
+  );
+  const source = data.source ? (
+    <a className='underline' href={data.source.url} target='_blank' rel='noopener noreferrer'>
+      {data.source.name}
+    </a>
+  ) : (
+    <a
+      className='underline'
+      href={`https://www.gutenberg.org/ebooks/${workId}`}
+      target='_blank'
+      rel='noopener noreferrer'
+    >
+      {_('Project Gutenberg #{{id}}', { id: workId })}
+    </a>
+  );
   const rows: [string, React.ReactNode][] = [
     [_('Original language'), languageName(data.source_lang)],
     ...(data.first_year
@@ -52,18 +84,8 @@ export const Details = ({ workId, data, languageName }: DetailsProps) => {
     ...(data.translated.length
       ? [[_('Translated'), data.translated.map(languageName).join(', ')] as [string, string]]
       : []),
-    [
-      _('Source'),
-      <a
-        key='pg'
-        className='underline'
-        href={`https://www.gutenberg.org/ebooks/${workId}`}
-        target='_blank'
-        rel='noopener noreferrer'
-      >
-        {_('Project Gutenberg #{{id}}', { id: workId })}
-      </a>,
-    ],
+    ...(licence ? [[_('Licence'), licence] as [string, React.ReactNode]] : []),
+    [_('Source'), source],
   ];
   const links = [
     data.openlibrary_url && {

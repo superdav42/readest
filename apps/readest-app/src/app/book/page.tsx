@@ -49,7 +49,7 @@ import { Toast } from '@/components/Toast';
 import Spinner from '@/components/Spinner';
 import PlayerHeader from '@/app/player/components/PlayerHeader';
 import BookHero from './components/BookHero';
-import { BookRow, Details, Summary } from './components/BookInfo';
+import { bookSummary, BookRow, Details, Summary } from './components/BookInfo';
 import ListenRow from './components/ListenRow';
 import VersionsList from './components/VersionsList';
 
@@ -139,6 +139,7 @@ const BookRoute = () => {
   useKeyDownActions({ onCancel: handleGoBack });
 
   const title = work?.title || options?.title || '';
+  const summary = data ? bookSummary(data) : null;
 
   const play = async (key: string) => {
     if (!appService || !libraryLoaded || !options || playing) return;
@@ -172,9 +173,9 @@ const BookRoute = () => {
 
   const readNow = () => {
     stopSample();
-    // Not yet in this language: ask for the high-quality translation (as Discover's "read the
-    // original" does); the reader follows the request and offers the switch when it is ready.
-    if (untranslated && data) {
+    // Not yet in this language: when its licence allows adaptations, ask for the high-quality
+    // translation; the reader follows the request and offers the switch when it is ready.
+    if (untranslated && data && !data.source?.no_derivatives) {
       requestTranslation(data.card, lang).catch((error) =>
         console.warn('Book page: translation request failed', workId, error),
       );
@@ -200,7 +201,7 @@ const BookRoute = () => {
   };
 
   const rows = useMemo(() => {
-    if (!options) return [];
+    if (!options || data?.source?.no_derivatives) return [];
     const recordings = options.recordings.map((rec) => {
       const meta = [
         rec.seconds > 0 ? formatPlaybackTime(rec.seconds) : '',
@@ -228,7 +229,7 @@ const BookRoute = () => {
       });
     }
     return recordings;
-  }, [options, _]);
+  }, [options, data?.source?.no_derivatives, _]);
 
   const versions = useMemo(() => (options ? getVisibleVersions(options) : []), [options]);
 
@@ -280,13 +281,17 @@ const BookRoute = () => {
           <div className='mx-auto flex w-full max-w-2xl shrink-0 flex-col gap-6 px-4 pb-8 pt-2'>
             {untranslated && (
               <p className='text-base-content/75 text-center text-sm' data-testid='untranslated'>
-                {_(
-                  'Not yet translated into {{language}}. Read now opens the original and asks for the translation.',
-                  { language: languageName(lang) },
-                )}
+                {data?.source?.no_derivatives
+                  ? _('Available in {{language}} only: its licence does not allow translations.', {
+                      language: languageName(data.source_lang),
+                    })
+                  : _(
+                      'Not yet translated into {{language}}. Read now opens the original and asks for the translation.',
+                      { language: languageName(lang) },
+                    )}
               </p>
             )}
-            {data?.summary && <Summary text={data.summary} />}
+            {summary && <Summary text={summary} />}
             <div ref={listenRef} className='flex scroll-mt-2 flex-col gap-2'>
               {(rows.length > 0 || !options) && (
                 <h2 className='text-lg font-semibold tracking-tight'>{_('Listen')}</h2>
