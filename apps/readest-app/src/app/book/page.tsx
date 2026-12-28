@@ -282,10 +282,9 @@ const BookRoute = () => {
             {untranslated && (
               <p className='text-base-content/75 text-center text-sm' data-testid='untranslated'>
                 {data?.source?.no_derivatives
-                  ? _(
-                      'Available in {{language}} only: its licence does not allow translations.',
-                      { language: languageName(data.source_lang) },
-                    )
+                  ? _('Available in {{language}} only: its licence does not allow translations.', {
+                      language: languageName(data.source_lang),
+                    })
                   : _(
                       'Not yet translated into {{language}}. Read now opens the original and asks for the translation.',
                       { language: languageName(lang) },

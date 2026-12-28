@@ -62,12 +62,7 @@ export const Details = ({ workId, data, languageName }: DetailsProps) => {
     data.source?.licence
   );
   const source = data.source ? (
-    <a
-      className='underline'
-      href={data.source.url}
-      target='_blank'
-      rel='noopener noreferrer'
-    >
+    <a className='underline' href={data.source.url} target='_blank' rel='noopener noreferrer'>
       {data.source.name}
     </a>
   ) : (

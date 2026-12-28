@@ -48,12 +48,10 @@ describe('book source and licence details', () => {
 
     render(<Details workId={42} data={book} languageName={(code) => code} />);
 
-    expect(screen.getByRole('link', { name: 'CC BY-NC-ND 4.0' })).toHaveAttribute(
-      'href',
+    expect(screen.getByRole('link', { name: 'CC BY-NC-ND 4.0' }).getAttribute('href')).toBe(
       'https://creativecommons.org/licenses/by-nc-nd/4.0/',
     );
-    expect(screen.getByRole('link', { name: 'Unglue.it' })).toHaveAttribute(
-      'href',
+    expect(screen.getByRole('link', { name: 'Unglue.it' }).getAttribute('href')).toBe(
       'https://unglue.it/work/42',
     );
     expect(bookSummary(book)).toBe('First paragraph.');
@@ -64,10 +62,9 @@ describe('book source and licence details', () => {
 
     render(<Details workId={42} data={book} languageName={(code) => code} />);
 
-    expect(screen.getByRole('link', { name: 'Project Gutenberg #{{id}}' })).toHaveAttribute(
-      'href',
-      'https://www.gutenberg.org/ebooks/42',
-    );
+    expect(
+      screen.getByRole('link', { name: 'Project Gutenberg #{{id}}' }).getAttribute('href'),
+    ).toBe('https://www.gutenberg.org/ebooks/42');
     expect(bookSummary(book)).toBe(book.summary);
   });
 });
