@@ -3,7 +3,7 @@
 //
 // A book page can list the recordings of several ebooks of one book (a work group). Each recording
 // is built against one of them, so Play must use that ebook's id and text, not the page's.
-import type { LibraryWork, ListenOptions } from '@/services/gutenbergLibrary';
+import type { DiscoverCard, LibraryWork, ListenOptions } from '@/services/gutenbergLibrary';
 
 export interface PlayTarget {
   /** The ebook the voice belongs to. */
@@ -49,9 +49,13 @@ export const resolveReadNow = (
   pageWorkId: number,
   lang: string,
   textUrl: string,
+  card: DiscoverCard | null = null,
 ): ReadNowEdition => {
   const best = work?.best;
-  if (!best) return { work_id: pageWorkId, lang, url: textUrl };
+  if (!best) {
+    if (textUrl || !card) return { work_id: pageWorkId, lang, url: textUrl };
+    return { work_id: card.work_id, lang: card.lang, url: card.url, kind: card.kind };
+  }
   return {
     work_id: work.text_work_id ?? work.work_id ?? pageWorkId,
     lang: best.lang,

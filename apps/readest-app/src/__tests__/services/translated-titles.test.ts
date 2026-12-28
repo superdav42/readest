@@ -49,6 +49,15 @@ describe('requestLanguageTitles', () => {
 
 describe('resolveReadNow', () => {
   const best = { kind: 'original', lang: 'fr', url: 'u', hash: 'h', updated: 1 } as const;
+  const card = {
+    work_id: 11,
+    title: 'Madame Bovary',
+    kind: 'original',
+    lang: 'fr',
+    url: 'original-url',
+    cover: '',
+    identifier: '11',
+  } as const;
   const work = (extra: Partial<LibraryWork>) =>
     ({ work_id: 28885, lang: 'fr', title: 'Aventures', best, ...extra }) as LibraryWork;
 
@@ -68,6 +77,15 @@ describe('resolveReadNow', () => {
       work_id: 11,
       lang: 'fr',
       url: 'text-url',
+    });
+  });
+
+  it('opens the catalog original when the requested language has no text', () => {
+    expect(resolveReadNow(work({ best: null }), 11, 'cy', '', card)).toEqual({
+      work_id: 11,
+      lang: 'fr',
+      url: 'original-url',
+      kind: 'original',
     });
   });
 });

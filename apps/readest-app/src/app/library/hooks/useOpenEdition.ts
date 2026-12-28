@@ -55,6 +55,7 @@ export const useOpenEdition = () => {
       const current = () => openAttempt.current === attempt;
       setOpening({ ...display, progress: 0 });
       try {
+        if (!edition.url) throw new Error('Edition URL is empty');
         // A read-along opens as its text-only edition (unless the listener asked to listen
         // or already has the narration here); the narration is offered in the reader.
         const target = options.keepNarration
