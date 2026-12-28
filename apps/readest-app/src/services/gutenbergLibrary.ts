@@ -49,6 +49,16 @@ export interface LibraryJob {
   };
 }
 
+export interface CatalogSource {
+  name: string;
+  url: string;
+  author: string;
+  publisher?: string;
+  licence: string;
+  licence_url?: string;
+  no_derivatives: boolean;
+}
+
 export interface LibraryWork {
   work_id: number;
   lang: string;
@@ -62,6 +72,8 @@ export interface LibraryWork {
     updated: number;
   } | null;
   narration_available: boolean;
+  translation_available?: boolean;
+  source?: CatalogSource | null;
   jobs: LibraryJob[];
   /** The title in the language of the source, when it differs from `title` (a translated title). */
   original_title?: string | null;
@@ -356,6 +368,7 @@ export interface VoiceSource {
 export interface VoiceRequest {
   /** ready: the tracks asked for are built; queued/running: a job is on it; unavailable: no recording. */
   status: 'ready' | 'queued' | 'running' | 'blocked' | 'unavailable';
+  reason?: string;
   source?: VoiceSource | null;
 }
 
@@ -479,7 +492,7 @@ export const fetchTextEdition = async (
 
 export type RequestResult =
   | (LibraryJob & { status: LibraryJob['status'] })
-  | { status: 'available' | 'unsupported'; kind?: string };
+  | { status: 'available' | 'unsupported'; kind?: string; reason?: string };
 
 /** Ask for an edition; a narration request may say which text section to narrate first. */
 export const requestEdition = (
@@ -828,6 +841,7 @@ export const fetchRelatedBooks = (workId: number, lang = getContentLanguage(), l
 /** Everything the book page shows besides listening (`catalog_book`, migration 0440). */
 export interface BookPageData {
   card: DiscoverCard;
+  source?: CatalogSource | null;
   summary?: string | null;
   shelves: string[];
   subjects: string[];
