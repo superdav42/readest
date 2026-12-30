@@ -170,9 +170,11 @@ const enterFocusMode = async (page: CdpPage): Promise<void> => {
   await waitFor(
     () =>
       page.evaluate<boolean>(`
-        const btn = document.querySelector('.header-bar button[aria-label="Enter Focus Mode"]');
+        // Locale-independent: the focus toggle is the header's aria-pressed
+        // button (false while controls are pinned).
+        const btn = document.querySelector('.header-tools-end button[aria-pressed="false"]');
         if (btn) { btn.click(); return true; }
-        return !!document.querySelector('.header-bar button[aria-label="Exit Focus Mode"]');
+        return !!document.querySelector('.header-tools-end button[aria-pressed="true"]');
       `),
     { timeoutMs: 15_000, intervalMs: 500, label: 'focus mode entered' },
   );
