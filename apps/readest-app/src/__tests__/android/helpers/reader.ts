@@ -156,7 +156,27 @@ export const openFixtureBook = async (fixtureFile: string): Promise<CdpPage> => 
       `),
     { timeoutMs: 30_000, intervalMs: 500, label: 'book content rendered' },
   );
+  await enterFocusMode(page);
   return page;
+};
+
+/**
+ * This fork pins the header/footer controls on open (DESIGN.md, "Mobile
+ * reading"), so a center tap never hides them. The lane's cases assume the
+ * upstream open state (controls hidden until a center tap), which the header's
+ * "Enter Focus Mode" button restores.
+ */
+const enterFocusMode = async (page: CdpPage): Promise<void> => {
+  await waitFor(
+    () =>
+      page.evaluate<boolean>(`
+        const btn = document.querySelector('.header-bar button[aria-label="Enter Focus Mode"]');
+        if (btn) { btn.click(); return true; }
+        return !!document.querySelector('.header-bar button[aria-label="Exit Focus Mode"]');
+      `),
+    { timeoutMs: 15_000, intervalMs: 500, label: 'focus mode entered' },
+  );
+  await sleep(800);
 };
 
 export interface WordTarget {
