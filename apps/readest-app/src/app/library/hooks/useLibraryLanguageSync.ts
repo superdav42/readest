@@ -11,10 +11,10 @@ import { useLibraryStore } from '@/store/libraryStore';
 import {
   CONTENT_LANGUAGE_EVENT,
   fetchWork,
-  getBookLanguage,
-  getBookWorkId,
   getCatalogBase,
   getContentLanguage,
+  hasBookInLanguage,
+  worksMissingLanguage,
 } from '@/services/gutenbergLibrary';
 import { eventDispatcher } from '@/utils/event';
 
@@ -27,17 +27,8 @@ export const useLibraryLanguageSync = () => {
   const sync = async (lang: string) => {
     if (!getCatalogBase()) return;
     const { library } = useLibraryStore.getState();
-    const live = library.filter((book) => !book.deletedAt);
-    const missing = new Set<number>();
-    for (const book of live) {
-      const workId = getBookWorkId(book);
-      if (workId !== null) missing.add(workId);
-    }
-    for (const book of live) {
-      const workId = getBookWorkId(book);
-      if (workId !== null && getBookLanguage(book) === lang) missing.delete(workId);
-    }
-    if (!missing.size) return;
+    const missing = worksMissingLanguage(library, lang);
+    if (!missing.length) return;
     const appService = await envConfig.getAppService();
     let added = 0;
     for (const workId of missing) {
@@ -45,6 +36,10 @@ export const useLibraryLanguageSync = () => {
         const work = await fetchWork(workId, lang);
         if (!work.best || work.best.lang !== lang) continue;
         const current = useLibraryStore.getState().library;
+        // The answer names the other versions of this book (a work group). One of them may
+        // already be here in this language: adding the group's own edition beside it put a
+        // second copy of the book on the shelf at every language change.
+        if (hasBookInLanguage(current, workId, lang)) continue;
         if (await appService.importBook(work.best.url, current)) added++;
       } catch (error) {
         console.warn('Library edition fetch failed', workId, error);

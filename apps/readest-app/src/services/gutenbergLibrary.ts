@@ -79,7 +79,65 @@ export interface LibraryWork {
   original_title?: string | null;
   /** Work groups: the ebook whose text the book has in this language (a human translation). */
   text_work_id?: number;
+  /** Work groups: the id the lookup was made with (any member of the group). */
+  requested_work_id?: number;
+  /** Work groups: the versions of this book (absent for an ungrouped work). */
+  group?: { primary_id: number; versions: { work_id: number }[] } | null;
 }
+
+// Work groups on the shelf. One book can be several ebooks (Alice: 28885, 11, 928, …), and the
+// catalog answers a lookup of any of them with the group's primary. The shelf has to know they
+// are one book, also offline, so every answer that names a group is remembered on the device.
+const WORK_GROUPS_KEY = 'gutenbergWorkGroups';
+let workGroups: Record<string, number> | null = null;
+
+const loadWorkGroups = (): Record<string, number> => {
+  if (workGroups) return workGroups;
+  let stored: unknown = null;
+  try {
+    stored = JSON.parse(globalThis.localStorage?.getItem(WORK_GROUPS_KEY) ?? 'null');
+  } catch {
+    // Unreadable storage: start empty; the next catalog answer fills it again.
+  }
+  workGroups = stored && typeof stored === 'object' ? (stored as Record<string, number>) : {};
+  return workGroups;
+};
+
+/** Remember that the ebooks a catalog answer names are versions of one book. */
+export const rememberWorkGroup = (
+  work: Pick<LibraryWork, 'work_id' | 'requested_work_id' | 'text_work_id' | 'group'>,
+): void => {
+  const primary = work.group?.primary_id ?? work.work_id;
+  if (!Number.isInteger(primary)) return;
+  const members = [
+    work.work_id,
+    work.requested_work_id,
+    work.text_work_id,
+    ...(work.group?.versions.map((version) => version.work_id) ?? []),
+  ];
+  const groups = loadWorkGroups();
+  let changed = false;
+  for (const member of members) {
+    if (member === undefined || !Number.isInteger(member)) continue;
+    if (member === primary || groups[member] === primary) continue;
+    groups[member] = primary;
+    changed = true;
+  }
+  if (!changed) return;
+  try {
+    globalThis.localStorage?.setItem(WORK_GROUPS_KEY, JSON.stringify(groups));
+  } catch {
+    // Storage full or blocked: the group is still known for this session.
+  }
+};
+
+/** The book an ebook belongs to: its group's primary when the catalog has named it, else itself. */
+export const getGroupWorkId = (workId: number): number => loadWorkGroups()[workId] ?? workId;
+
+/** Forget the remembered groups (tests). */
+export const resetWorkGroups = (): void => {
+  workGroups = null;
+};
 
 /** Base URL of the catalog (featured catalog URL without its `/opds…` path). */
 export const getCatalogBase = (): string | null => {
@@ -183,7 +241,10 @@ export const fetchWork = (workId: number, lang = getContentLanguage()) =>
     rpcBase()
       ? `/catalog_work?p_work_id=${workId}&p_lang=${encodeURIComponent(lang)}`
       : `/works/${workId}?lang=${encodeURIComponent(lang)}`,
-  );
+  ).then((work) => {
+    if (work) rememberWorkGroup({ requested_work_id: workId, ...work });
+    return work;
+  });
 
 const voicesCache = new Map<string, Promise<LibraryVoices | null>>();
 
@@ -752,16 +813,49 @@ export const getBookLanguage = (book: Book): string => {
   return toContentLanguage((Array.isArray(lang) ? lang[0] : lang) || book.primaryLanguage);
 };
 
+/** The book (work group) a library book belongs to, else null for books from other sources. */
+export const getBookGroupId = (book: Pick<Book, 'metadata'>): number | null => {
+  const workId = getBookWorkId(book);
+  return workId === null ? null : getGroupWorkId(workId);
+};
+
+/** Whether the shelf holds a live edition of this ebook's book in a language. */
+export const hasBookInLanguage = (books: Book[], workId: number, lang: string): boolean => {
+  const group = getGroupWorkId(workId);
+  return books.some(
+    (book) => !book.deletedAt && getBookGroupId(book) === group && getBookLanguage(book) === lang,
+  );
+};
+
+/**
+ * The shelf's books with no edition in a language: one ebook id of each, to look up in the
+ * catalog. The versions of one book (a work group) count as that one book.
+ */
+export const worksMissingLanguage = (books: Book[], lang: string): number[] => {
+  const missing = new Map<number, number>();
+  const live = books.filter((book) => !book.deletedAt);
+  for (const book of live) {
+    const workId = getBookWorkId(book);
+    if (workId !== null && !missing.has(getGroupWorkId(workId)))
+      missing.set(getGroupWorkId(workId), workId);
+  }
+  for (const book of live) {
+    const group = getBookGroupId(book);
+    if (group !== null && getBookLanguage(book) === lang) missing.delete(group);
+  }
+  return [...missing.values()];
+};
+
 /**
  * One shelf entry per work: the edition in the reader's language (narrated
- * first), else the most recently used edition. Books from other sources pass
- * through unchanged.
+ * first), else the most recently used edition. The versions of one book (a work
+ * group) are one entry. Books from other sources pass through unchanged.
  */
 export const pickEditionsForLanguage = (books: Book[], lang: string): Book[] => {
   const byWork = new Map<number, Book[]>();
   const others: Book[] = [];
   for (const book of books) {
-    const workId = getBookWorkId(book);
+    const workId = getBookGroupId(book);
     if (workId === null) others.push(book);
     else byWork.set(workId, [...(byWork.get(workId) ?? []), book]);
   }
