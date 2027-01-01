@@ -263,7 +263,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
           }
         }}
       >
-        <div className='header-tools-start bg-base-100 sidebar-bookmark-toggler z-20 flex h-full min-w-0 items-center gap-x-4 pe-2 max-[350px]:gap-x-2'>
+        <div className='header-tools-start bg-base-100 sidebar-bookmark-toggler z-20 flex h-full min-w-0 items-center gap-x-4 pe-2 max-[420px]:gap-x-2 max-[370px]:gap-x-1'>
           {/* h-full so this scroller spans the whole bar: `overflow-x-auto`
               also clips vertically, and shrink-wrapped to the 32px icons it
               cut the buttons' touch halos back down to 32px (#5401). */}
@@ -273,7 +273,10 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
               `scrollbar-width: none` alone does not remove that strip.
               px-1.5 reserves the 6px each 44px halo extends past its 32px
               button, so the halos do not create a draggable scroll range. */}
-          <div className='no-scrollbar flex h-full min-w-0 items-center gap-x-4 overflow-x-auto px-1.5 max-[350px]:gap-x-2'>
+          {/* Phones: the strip holds the bookmark button and keeps its width. It used to be
+              the part that gave way, so on a 390px screen the language name covered half the
+              button; the language name is cut short instead when the row is full. */}
+          <div className='no-scrollbar flex h-full min-w-0 items-center gap-x-4 overflow-x-auto px-1.5 max-sm:shrink-0 max-[420px]:gap-x-2 max-[370px]:gap-x-1'>
             {/* Tablet portrait runs the mobile footer bar, whose TOC tab opens
                 this same sidebar — showing the toggle here too gave one action
                 two buttons (#5634). Phones are already covered by `sm:`. */}
@@ -294,7 +297,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
           {/* Outside the scroller: its overflow clips vertically too, which hid
               the language menu below the 44px bar so a tap seemed to do nothing. */}
-          <LanguageSwitcher align='start' />
+          <LanguageSwitcher align='start' className='min-w-0' />
           {enableAnnotationQuickActions && (
             <Dropdown
               label={
@@ -354,7 +357,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </div>
 
-        <div className='header-tools-end bg-base-100 z-20 ms-auto flex h-full min-w-max items-center gap-x-4 ps-2 max-[350px]:gap-x-2'>
+        <div className='header-tools-end bg-base-100 z-20 ms-auto flex h-full min-w-max items-center gap-x-4 ps-2 max-[420px]:gap-x-2 max-[370px]:gap-x-1'>
           <button
             type='button'
             title={controlsPinned ? _('Enter Focus Mode') : _('Exit Focus Mode')}

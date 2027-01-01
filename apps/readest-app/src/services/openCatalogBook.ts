@@ -143,6 +143,10 @@ export const openCatalogBook = async (
   if (existing && (await appService.isBookAvailable(existing))) return existing;
   // A deleted copy comes back at its own content hash, so its notes and place still belong to it.
   const sourceUrl = (existing && getSharedBookUrl(existing)) || edition.url;
+  // Nothing on the device and nowhere to fetch it from: an error the reader must see (the
+  // callers show it), never a silent no-op. Checked here, after the copy on the device, so a
+  // book already downloaded still opens when the catalog gave no address for it.
+  if (!sourceUrl) throw new Error('edition has no address');
   const { library, setLibrary } = useLibraryStore.getState();
   let book: Book | null = null;
   let streaming = false;

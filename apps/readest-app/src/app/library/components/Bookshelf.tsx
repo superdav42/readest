@@ -5,6 +5,7 @@ import LibraryImportButton from './LibraryImportButton';
 import BrowseLibraryButton from '@/components/BrowseLibraryButton';
 import {
   getLibraryBrowsePath,
+  getBookGroupId,
   getBookWorkId,
   getLibrarySearchPath,
   isLibraryFileUrl,
@@ -294,8 +295,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     queryTerm && !contentSearch?.query.trim() && getLibrarySearchPath(queryTerm) ? queryTerm : null;
   const localWorkIds = useMemo(
     () =>
+      // The ebook on the shelf and the book it is a version of: the catalog lists the latter.
       new Set(
-        visibleBooks.map((book) => getBookWorkId(book)).filter((id): id is number => id !== null),
+        visibleBooks
+          .flatMap((book) => [getBookWorkId(book), getBookGroupId(book)])
+          .filter((id): id is number => id !== null),
       ),
     [visibleBooks],
   );

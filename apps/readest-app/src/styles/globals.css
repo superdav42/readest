@@ -845,6 +845,16 @@
     transform: translate(-50%, -50%);
   }
 
+  /* Under 370px the reader header packs its 32px controls 4px apart (HeaderBar,
+     `max-[370px]:gap-x-1`). Bleed no further sideways than that gap there, so a hit
+     area stops at the neighboring icon's edge; the height stays 44px. */
+  @media (width < 370px) {
+    .header-tools-start .touch-target::before,
+    .header-tools-end .touch-target::before {
+      width: max(100%, 40px);
+    }
+  }
+
   .no-context-menu {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
@@ -906,6 +916,17 @@
      the tap deserves (#5401). */
   .window-button:only-child::before {
     inset: -10px;
+  }
+
+  /* On a phone the reader header does give close a neighbor: the menu button sits 8px
+     before it (4px under 370px), and the centered halo reached up to 6px into it, so a tap
+     on the menu's edge closed the book. Keep the 44px width but take it from the free
+     16px between close and the screen edge instead. */
+  @media (width < 420px) {
+    .header-tools-end .window-button:only-child::before {
+      inset-block: -10px;
+      inset-inline: -4px -16px;
+    }
   }
 
   input[type='range'].slider-input {

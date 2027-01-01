@@ -11,10 +11,11 @@ import { useLibraryStore } from '@/store/libraryStore';
 import {
   CONTENT_LANGUAGE_EVENT,
   fetchWork,
-  getBookLanguage,
-  getBookWorkId,
   getCatalogBase,
   getContentLanguage,
+  getWorkGroupsRevision,
+  hasBookInLanguage,
+  worksMissingLanguage,
 } from '@/services/gutenbergLibrary';
 import { eventDispatcher } from '@/utils/event';
 
@@ -27,32 +28,33 @@ export const useLibraryLanguageSync = () => {
   const sync = async (lang: string) => {
     if (!getCatalogBase()) return;
     const { library } = useLibraryStore.getState();
-    const live = library.filter((book) => !book.deletedAt);
-    const missing = new Set<number>();
-    for (const book of live) {
-      const workId = getBookWorkId(book);
-      if (workId !== null) missing.add(workId);
-    }
-    for (const book of live) {
-      const workId = getBookWorkId(book);
-      if (workId !== null && getBookLanguage(book) === lang) missing.delete(workId);
-    }
-    if (!missing.size) return;
+    const missing = worksMissingLanguage(library, lang);
+    if (!missing.length) return;
     const appService = await envConfig.getAppService();
+    const groupsBefore = getWorkGroupsRevision();
     let added = 0;
     for (const workId of missing) {
       try {
         const work = await fetchWork(workId, lang);
         if (!work.best || work.best.lang !== lang) continue;
         const current = useLibraryStore.getState().library;
+        // The answer names the other versions of this book (a work group). One of them may
+        // already be here in this language: adding the group's own edition beside it put a
+        // second copy of the book on the shelf at every language change.
+        if (hasBookInLanguage(current, workId, lang)) continue;
         if (await appService.importBook(work.best.url, current)) added++;
       } catch (error) {
         console.warn('Library edition fetch failed', workId, error);
       }
     }
-    if (added) {
-      const current = useLibraryStore.getState().library;
+    const current = useLibraryStore.getState().library;
+    // The lookups can also teach the device that two books already on the shelf are one
+    // (a shelf that got its second copy before groups were remembered). Nothing is added
+    // then, but the shelf on screen was drawn from the old groups: redraw it.
+    if (added || getWorkGroupsRevision() !== groupsBefore) {
       useLibraryStore.getState().setLibrary([...current]);
+    }
+    if (added) {
       await appService.saveLibraryBooks(current);
       eventDispatcher.dispatch('toast', {
         message: _('Added {{count}} books in your language', { count: added }),

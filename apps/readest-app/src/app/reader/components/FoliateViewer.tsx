@@ -35,7 +35,7 @@ import { useBackgroundTexture } from '@/hooks/useBackgroundTexture';
 import { useAutoFocus } from '@/hooks/useAutoFocus';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useEinkMode } from '@/hooks/useEinkMode';
-import { getMeaningfulFirstLocation } from '@/utils/initialBookLocation';
+import { getMeaningfulFirstLocation, resolveOpenLocation } from '@/utils/initialBookLocation';
 import { bookOrbitProgressProvider } from '../hooks/bookOrbitProgressProvider';
 import { useKOSync } from '../hooks/useKOSync';
 import { useFileSync } from '../hooks/useFileSync';
@@ -917,9 +917,33 @@ const FoliateViewer: React.FC<{
       const thisId = bookKey.split('-')[0];
       const overrideLocation = cfiParam && primaryId === thisId ? cfiParam : null;
 
-      const lastLocation = overrideLocation ?? config.location;
-      if (lastLocation) {
-        await view.init({ lastLocation });
+      // A damaged saved position is not trusted, and one the book cannot resolve must not leave
+      // a blank or wrong page: both open at the saved reading fraction instead. The stored
+      // position is not rewritten here; the first page turn replaces it (GH#67).
+      const { cfi: lastLocation, fraction: savedFraction } = resolveOpenLocation(
+        overrideLocation,
+        config.location,
+        config.progress,
+      );
+      // view.init opens the start of the book, without an error, for a position it cannot
+      // resolve: check first, so the fraction is used instead.
+      const resolvable = (cfi: string) => {
+        const target = view.resolveNavigation(cfi) as { index: number } | undefined;
+        return !!target && target.index >= 0 && target.index < bookDoc.sections.length;
+      };
+      let openedAtFraction = false;
+      if (lastLocation && resolvable(lastLocation)) {
+        try {
+          await view.init({ lastLocation });
+        } catch (error) {
+          console.warn('Reader: could not open at the saved position', lastLocation, error);
+          await view.goToFraction(savedFraction ?? 0);
+          openedAtFraction = true;
+        }
+      } else if (lastLocation || savedFraction !== null) {
+        console.warn('Reader: saved position unusable, opening at the saved fraction');
+        await view.goToFraction(savedFraction ?? 0);
+        openedAtFraction = true;
       } else {
         const meaningfulStart = getMeaningfulFirstLocation(bookDoc);
         if (meaningfulStart) {
@@ -934,7 +958,9 @@ const FoliateViewer: React.FC<{
       // flag clears on the first user-initiated relocate (page / scroll) in
       // docRelocateHandler below. Set before `inited` so everything that starts
       // reading on init (e.g. Auto Scroll resume) already sees the preview.
-      if (overrideLocation) {
+      // A book opened at the saved fraction is held the same way, so the damaged position is
+      // not replaced until the reader moves (GH#67).
+      if (overrideLocation || openedAtFraction) {
         setPreviewMode(bookKey, true);
       }
       setViewInited(bookKey, true);
