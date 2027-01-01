@@ -75,13 +75,27 @@ export class CdpPage {
         else resolve(msg);
       }
     });
+    this.ws.addEventListener('close', () => {
+      for (const { reject } of [...this.pending.values()]) reject(new Error('CDP socket closed'));
+      this.pending.clear();
+    });
   }
 
   static async connect(port: number, pageId: string): Promise<CdpPage> {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${pageId}`);
     await new Promise<void>((resolve, reject) => {
-      ws.addEventListener('open', () => resolve());
-      ws.addEventListener('error', () => reject(new Error('CDP websocket failed to connect')));
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error('CDP websocket connect timed out'));
+      }, 15_000);
+      ws.addEventListener('open', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      ws.addEventListener('error', () => {
+        clearTimeout(timer);
+        reject(new Error('CDP websocket failed to connect'));
+      });
     });
     const page = new CdpPage(ws);
     await page.send('Runtime.enable');
@@ -89,9 +103,23 @@ export class CdpPage {
   }
 
   private send(method: string, params: Record<string, unknown> = {}): Promise<CdpResponse> {
+    // A stalled WebView must reject (not hang) so callers' retries can run.
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
-      this.pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP ${method} timed out`));
+      }, 45_000);
+      this.pending.set(id, {
+        resolve: (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
