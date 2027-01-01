@@ -24,7 +24,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { PiHeadphones } from 'react-icons/pi';
+import { PiHeadphones, PiUserSound } from 'react-icons/pi';
 import { MdCheckCircle, MdChevronRight, MdClose, MdTranslate } from 'react-icons/md';
 import type { Book } from '@/types/book';
 import BookCover from '@/components/BookCover';
@@ -234,14 +234,21 @@ const Card: React.FC<{
       <Cover src={card.cover}>
         {/* One line of badges, kept inside the cover: the row wraps and shows its first line
             only, so a badge that does not fit drops out whole instead of being cut at the
-            cover's edge. */}
+            cover's edge. Both badges are a fixed width in every language, so both always fit. */}
         <div className='absolute inset-x-1 bottom-1 flex h-5 flex-wrap gap-x-1 overflow-hidden'>
-          {card.kind === 'readalong' && (
+          {/* A person speaking for a human recording, headphones for a synthetic voice: an icon,
+              because the words "Human-read" do not fit a phone cover in half the languages. */}
+          {(card.kind === 'readalong' || humanRead) && (
             <span
               className='bg-base-100/90 text-base-content flex h-5 w-5 shrink-0 items-center justify-center rounded-full'
               title={humanRead ? _('Human-read') : _('Read-along')}
+              data-voice={humanRead ? 'human' : 'synthetic'}
             >
-              <PiHeadphones className='h-3.5 w-3.5' />
+              {humanRead ? (
+                <PiUserSound className='h-3.5 w-3.5' />
+              ) : (
+                <PiHeadphones className='h-3.5 w-3.5' />
+              )}
             </span>
           )}
           {card.lang !== contentLang && (
@@ -251,13 +258,6 @@ const Card: React.FC<{
               aria-label={`${_('Language')}: ${card.lang.toUpperCase()}`}
             >
               {card.lang}
-            </span>
-          )}
-          {/* Last, because it is the one that may not fit: the label is up to 25 letters in
-              some languages and a phone cover is 116px wide. */}
-          {humanRead && (
-            <span className='eink-bordered bg-base-100/90 text-base-content max-w-full truncate rounded px-1 text-[10px] font-semibold leading-5'>
-              {_('Human-read')}
             </span>
           )}
         </div>
