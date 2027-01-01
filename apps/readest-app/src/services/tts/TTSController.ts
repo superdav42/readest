@@ -1830,7 +1830,12 @@ export class TTSController extends EventTarget {
   // Seconds heard since a chapter began; unbounded when it began in an earlier document.
   #secondsInto(chapter: NarrationChapter): number {
     const info = this.getPlaybackInfo();
-    if (!info) return 0;
+    if (!info) {
+      // No audio clock: count wall-clock time since this chapter was last started here.
+      const began = this.#chapterBegan;
+      const same = began?.sectionIndex === chapter.sectionIndex && began.label === chapter.label;
+      return same ? (Date.now() - began.at) / 1000 : 0;
+    }
     const start = this.#locateChapter(chapter);
     return start
       ? info.position - (this.#sectionTimeline?.positionAt(start.index) ?? 0)
@@ -1854,7 +1859,14 @@ export class TTSController extends EventTarget {
     return null;
   }
 
+  #chapterBegan: { sectionIndex: number; label: string; at: number } | null = null;
+
   async #playChapter(chapter: NarrationChapter, direction: 1 | -1): Promise<boolean> {
+    this.#chapterBegan = {
+      sectionIndex: chapter.sectionIndex,
+      label: chapter.label,
+      at: Date.now(),
+    };
     await this.ensureTimeline();
     let located = this.#locateChapter(chapter);
     const isPlaying = await this.#stopForMove(direction);
