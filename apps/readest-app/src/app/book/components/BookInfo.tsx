@@ -24,7 +24,7 @@ export const Summary = ({ text }: { text: string }) => {
       {long && (
         <button
           type='button'
-          className='self-start text-sm font-semibold underline'
+          className='touch-target self-start text-sm font-semibold underline'
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >

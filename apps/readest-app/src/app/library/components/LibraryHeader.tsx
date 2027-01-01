@@ -99,6 +99,11 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
     isNarrow && !isSelectMode && !appService?.hasWindowBar && isSearchFocused;
   // Phones: Import steps aside whenever a query is shown, so Clear doesn't cover the text.
   const hideImport = isSearchExpanded || (isNarrow && !!searchQuery);
+  // Phones: beside Browse, Language, View and Settings the resting field is about 116px
+  // wide, and "Search Books..." showed as "S…". The short word fits; the room kept at the
+  // end of the field for Import is given back when there is nothing to import.
+  const isRestingPhoneSearch = isNarrow && !isSearchExpanded && searchTarget !== 'text';
+  const nothingAtFieldEnd = isNarrow && isSharedLibraryOnly() && searchTarget !== 'text';
 
   // Android's Back hides the keyboard but leaves the focus in the field, which
   // kept the header expanded with its menus out of reach. Once the keyboard has
@@ -178,8 +183,11 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           : {}),
       }}
     >
-      <div className='flex w-full items-center justify-between space-x-6 sm:space-x-12'>
-        <div className='exclude-title-bar-mousedown relative flex w-full items-center ps-4'>
+      <div className='flex w-full items-center justify-between space-x-3 sm:space-x-12'>
+        {/* Phones: the field gives way first (shrink 1000 against the group's 1) down to the
+            room its short placeholder needs (min-w-28); past that a long language name in the
+            group is cut short. Shrink factors below 1 would leave the row overflowing. */}
+        <div className='exclude-title-bar-mousedown relative flex w-full items-center ps-4 max-sm:min-w-28 max-sm:shrink-[1000]'>
           <div className='relative flex h-9 w-full items-center sm:h-7'>
             {/* The icon doubles as the mode indicator and toggle: magnifier
                 for book search, full-text glyph for content search. */}
@@ -215,14 +223,18 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                     ? _('Search in {{count}} Book(s)...', {
                         count: currentBooksCount,
                       })
-                    : _('Search Books...')
+                    : isRestingPhoneSearch
+                      ? _('Search')
+                      : _('Search Books...')
               }
+              aria-label={isRestingPhoneSearch ? _('Search Books...') : undefined}
               onChange={handleSearchChange}
               onFocus={() => setIsSearchFocused(true)}
               onBlur={() => setIsSearchFocused(false)}
               spellCheck='false'
               className={clsx(
-                'window-drag-input search-input input h-9 w-full rounded-full pe-12 ps-10 sm:h-7 sm:pe-[30%]',
+                'window-drag-input search-input input h-9 w-full rounded-full ps-10 sm:h-7 sm:pe-[30%]',
+                nothingAtFieldEnd && !searchQuery ? 'pe-2' : 'pe-12',
                 'bg-base-300/45 border-0',
                 'font-sans text-sm font-light',
                 'placeholder:text-base-content/50 truncate',
@@ -268,7 +280,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 // Keep the focus (and the phone keyboard) in the field.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onSearchQueryChange('')}
-                className='text-base-content/40 hover:text-base-content/75 pe-1'
+                className='touch-target text-base-content/40 hover:text-base-content/75 pe-1'
                 aria-label={_('Clear Search')}
               >
                 <IoMdCloseCircle className='h-4 w-4' />
@@ -346,9 +358,9 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             )}
           </div>
         ) : isSearchExpanded ? null : (
-          <div className='flex h-full shrink-0 items-center gap-x-2 sm:gap-x-4'>
-            <BrowseLibraryButton className='exclude-title-bar-mousedown' />
-            <LanguageSwitcher className='exclude-title-bar-mousedown' />
+          <div className='flex h-full shrink-0 items-center gap-x-2 max-sm:min-w-0 max-sm:shrink sm:gap-x-4'>
+            <BrowseLibraryButton className='exclude-title-bar-mousedown shrink-0' />
+            <LanguageSwitcher className='exclude-title-bar-mousedown min-w-0' />
             <Dropdown
               label={_('View Menu')}
               className='exclude-title-bar-mousedown dropdown-bottom dropdown-end'

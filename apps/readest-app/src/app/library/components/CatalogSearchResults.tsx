@@ -61,7 +61,7 @@ const CatalogSearchResults: React.FC<CatalogSearchResultsProps> = ({
         {seeAll && result && result.total > result.hits.length && (
           <button
             type='button'
-            className='text-base-content/75 hover:text-base-content flex items-center text-sm'
+            className='touch-target text-base-content/75 hover:text-base-content flex items-center text-sm'
             onClick={() => router.push(seeAll)}
           >
             {_('See all')}

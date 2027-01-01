@@ -83,10 +83,11 @@ export default function LanguageSwitcher({
         type='button'
         aria-label={_('Language')}
         title={_('Language')}
-        className='btn btn-ghost h-8 min-h-8 gap-1 rounded-full px-2 text-sm font-normal'
+        className='btn btn-ghost h-8 min-h-8 max-w-full gap-1 rounded-full px-2 text-sm font-normal'
       >
-        <PiGlobe className='h-5 w-5' />
-        <span lang={current} className='max-w-[8rem] truncate'>
+        <PiGlobe className='h-5 w-5 shrink-0' />
+        {/* min-w-0: in a full row the name is cut short, the globe and the menu stay. */}
+        <span lang={current} className='min-w-0 max-w-[8rem] truncate'>
           {languageLabel(current, languages)}
         </span>
       </button>
