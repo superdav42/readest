@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { languageLabel } from '@/services/gutenbergLibrary';
 
 const languages = [
@@ -17,5 +17,17 @@ describe('languageLabel', () => {
 
   it('falls back to the browser language name for an empty list', () => {
     expect(languageLabel('en', [])).toBe('English');
+  });
+
+  it("uses the app's own name when the browser only knows the code", () => {
+    // What Chrome answers for Tibetan.
+    const of = vi.spyOn(Intl.DisplayNames.prototype, 'of').mockImplementation((code) => code);
+    try {
+      expect(languageLabel('bo', [])).toBe('བོད་སྐད་');
+      expect(languageLabel('bo', [{ ...languages[0]!, code: 'bo', name: 'bo' }])).toBe('བོད་སྐད་');
+      expect(languageLabel('xx', [])).toBe('xx');
+    } finally {
+      of.mockRestore();
+    }
   });
 });

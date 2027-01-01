@@ -32,6 +32,7 @@ import { useEnv } from '@/context/EnvContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import { eventDispatcher } from '@/utils/event';
+import { languageName } from '@/utils/languageName';
 import { navigateToReader } from '@/utils/nav';
 import { useOpenEdition } from '@/app/library/hooks/useOpenEdition';
 import { formatEta } from '@/app/reader/components/TranslationPreviewBanner';
@@ -69,14 +70,6 @@ const TRANSLATION_WAIT_MS = 15 * 60_000;
 
 const isInProgress = (book: Book) =>
   !book.deletedAt && !!book.progress && book.progress[0] < book.progress[1];
-
-const languageName = (code: string, uiLang: string) => {
-  try {
-    return new Intl.DisplayNames([uiLang], { type: 'language' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-};
 
 /** What a row tells its covers: whether the row is near the viewport, and its scroller. */
 const RowContext = createContext<{
