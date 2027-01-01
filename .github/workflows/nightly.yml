@@ -8,9 +8,11 @@
 # per-leg manifest fragments so a single failing leg never clobbers the manifest.
 name: Nightly Readest
 
+# Gutenberg AI fork, modified 2027-01-01 (see MODIFICATIONS.md): no schedule. This is the
+# upstream project's release pipeline: it builds the `main` branch, signs with upstream's
+# certificates and publishes to upstream's R2 bucket. The fork has none of those secrets, so
+# the nightly runs failed in ten of their eleven jobs. It can still be started by hand.
 on:
-  schedule:
-    - cron: '0 22 * * *' # 22:00 UTC = 06:00 GMT+8
   workflow_dispatch:
 
 permissions:
