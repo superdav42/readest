@@ -41,14 +41,26 @@ describe.runIf(env)('Android text selection over CDP (#1553)', () => {
   let page: CdpPage;
   let targets: SelectionTargets;
 
+  // The emulator occasionally stalls the reader's first render (nightly: hook
+  // timed out at 120s with no assertion run). A cold restart recovers, so retry
+  // the whole setup once instead of failing the suite on one slow boot.
   beforeAll(async () => {
-    page = await openFixtureBook(FIXTURE);
-    // Start the search in the book's main text — front matter rarely has
-    // full hyphenated paragraphs. Hyphenation itself is forced by the
-    // harness (ensureHyphenation), so app settings don't matter.
-    await gotoChapter(page, 'chapter\\s*4');
-    targets = await findSelectionTargets(page);
-  }, 120_000);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        page = await openFixtureBook(FIXTURE);
+        // Start the search in the book's main text — front matter rarely has
+        // full hyphenated paragraphs. Hyphenation itself is forced by the
+        // harness (ensureHyphenation), so app settings don't matter.
+        await gotoChapter(page, 'chapter\\s*4');
+        targets = await findSelectionTargets(page);
+        return;
+      } catch (e) {
+        page?.close();
+        if (attempt === 2) throw e;
+        console.warn(`[test:android] selection setup failed, retrying: ${String(e)}`);
+      }
+    }
+  }, 240_000);
 
   afterAll(() => {
     page?.close();
