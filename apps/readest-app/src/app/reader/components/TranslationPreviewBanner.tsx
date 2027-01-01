@@ -15,6 +15,7 @@ import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { eventDispatcher } from '@/utils/event';
+import { languageName } from '@/utils/languageName';
 import { navigateToReader } from '@/utils/nav';
 import {
   fetchWork,
@@ -32,14 +33,6 @@ export const formatEta = (seconds: number | undefined, _: (s: string, o?: object
   if (seconds < 90) return _('about a minute');
   if (seconds < 3600) return _('about {{n}} min', { n: Math.round(seconds / 60) });
   return _('about {{n}} h', { n: Math.round(seconds / 360) / 10 });
-};
-
-const languageName = (code: string, uiLang: string) => {
-  try {
-    return new Intl.DisplayNames([uiLang], { type: 'language' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
 };
 
 const TranslationPreviewBanner: React.FC<{ bookKey: string }> = ({ bookKey }) => {

@@ -16,6 +16,7 @@ import { getRuntimeConfig } from '@/services/runtimeConfig';
 import type { LibraryVoices } from '@/services/tts/libraryVoice';
 import { isOffline, savedVoicesListing } from '@/services/tts/voiceOffline';
 import { eventDispatcher } from '@/utils/event';
+import { languageName } from '@/utils/languageName';
 
 export const CONTENT_LANGUAGE_EVENT = 'content-language-changed';
 /** The interface language chosen again in the reader: open the book in it (reader only). */
@@ -172,15 +173,10 @@ export const toContentLanguage = (uiLanguage?: string): string =>
 
 export const getContentLanguage = (): string => toContentLanguage(i18n.language);
 
-/** Name of a content language: the catalog's own name, else the browser's, else the code. */
+/** Name of a content language: the catalog's own, else the browser's, the app's, or the code. */
 export const languageLabel = (code: string, languages: LibraryLanguage[]): string => {
   const listed = languages.find((l) => l.code === code)?.name;
-  if (listed) return listed;
-  try {
-    return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
+  return listed && listed !== code ? listed : languageName(code, code);
 };
 
 /** Point a catalog URL at the current content language (other URLs pass through). */
