@@ -2,8 +2,38 @@
 // Added 2026-11-05 for the Gutenberg AI fork of Readest; see MODIFICATIONS.md.
 
 import type { BookDoc, LandmarkItem } from '@/libs/document';
+import { isMalformedLocationCfi } from '@/utils/cfi';
 
 const SKIPPABLE_LANDMARK_TYPES = new Set(['cover', 'toc']);
+
+/** Where a book opens. */
+export interface OpenLocation {
+  /** The position to open at: a link's position, else the saved one when it is sound. */
+  cfi: string | null;
+  /**
+   * Where to go when `cfi` is missing or cannot be resolved: the saved reading fraction. Null for
+   * a book with no saved place (it opens at its first-open default) and for a link's position.
+   */
+  fraction: number | null;
+}
+
+/**
+ * Decide where a book opens (GH#67). An explicit link position always wins. A saved position that
+ * is damaged (`isMalformedLocationCfi`) is ignored for this open and the saved reading fraction is
+ * used instead; the stored value is left alone, and the first page turn replaces it.
+ * `progress` is `[page, pages]`, page numbers starting at 1.
+ */
+export const resolveOpenLocation = (
+  linkCfi: string | null | undefined,
+  savedCfi: string | null | undefined,
+  progress: [number, number] | null | undefined,
+): OpenLocation => {
+  if (linkCfi) return { cfi: linkCfi, fraction: null };
+  if (!savedCfi) return { cfi: null, fraction: null };
+  const [page, pages] = progress ?? [];
+  const fraction = page && pages && pages > 0 ? Math.min(Math.max((page - 1) / pages, 0), 1) : 0;
+  return { cfi: isMalformedLocationCfi(savedCfi) ? null : savedCfi, fraction };
+};
 
 const getSectionIndex = (bookDoc: BookDoc, landmark: LandmarkItem): number => {
   if (!landmark.href) return -1;

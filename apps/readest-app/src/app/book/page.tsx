@@ -180,10 +180,10 @@ const BookRoute = () => {
         console.warn('Book page: translation request failed', workId, error),
       );
     }
-    void openEdition(resolveReadNow(work, workId, lang, options?.text?.url ?? ''), {
-      title,
-      cover: data?.card.cover ?? '',
-    });
+    void openEdition(
+      resolveReadNow(work, workId, lang, options?.text?.url ?? '', data?.card ?? null),
+      { title, cover: data?.card.cover ?? '' },
+    );
   };
 
   const openVersion = (version: VisibleVersion) => {

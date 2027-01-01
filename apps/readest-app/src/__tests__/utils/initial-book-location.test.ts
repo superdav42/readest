@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { BookDoc, SectionItem } from '@/libs/document';
-import { getMeaningfulFirstLocation } from '@/utils/initialBookLocation';
+import { getMeaningfulFirstLocation, resolveOpenLocation } from '@/utils/initialBookLocation';
 
 const section = (id: string, cfi: string, linear = 'yes'): SectionItem => ({
   id,
@@ -56,5 +56,35 @@ describe('getMeaningfulFirstLocation', () => {
     });
 
     expect(getMeaningfulFirstLocation(doc)).toBeNull();
+  });
+});
+
+describe('resolveOpenLocation (GH#67)', () => {
+  const sound = 'epubcfi(/6/24!/4/20/1:58)';
+  const damaged = 'epubcfi(/6/24!/4,,/20/1:58)';
+
+  it('opens at a link position whatever is saved', () => {
+    expect(resolveOpenLocation('epubcfi(/6/8!/4/2/1:0)', damaged, [40, 200])).toEqual({
+      cfi: 'epubcfi(/6/8!/4/2/1:0)',
+      fraction: null,
+    });
+  });
+
+  it('keeps a sound saved position, with the saved fraction as its fallback', () => {
+    expect(resolveOpenLocation(null, sound, [41, 200])).toEqual({ cfi: sound, fraction: 0.2 });
+  });
+
+  it('ignores a damaged saved position and opens at the saved fraction', () => {
+    expect(resolveOpenLocation(null, damaged, [41, 200])).toEqual({ cfi: null, fraction: 0.2 });
+  });
+
+  it('opens a damaged position with no saved progress at the start of the book', () => {
+    expect(resolveOpenLocation(null, damaged, null)).toEqual({ cfi: null, fraction: 0 });
+    expect(resolveOpenLocation(null, damaged, [0, 0])).toEqual({ cfi: null, fraction: 0 });
+  });
+
+  it('leaves a book with no saved place to its first-open default', () => {
+    expect(resolveOpenLocation(null, null, null)).toEqual({ cfi: null, fraction: null });
+    expect(resolveOpenLocation(undefined, '', [3, 10])).toEqual({ cfi: null, fraction: null });
   });
 });

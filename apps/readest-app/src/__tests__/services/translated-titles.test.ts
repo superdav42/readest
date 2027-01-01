@@ -70,4 +70,24 @@ describe('resolveReadNow', () => {
       url: 'text-url',
     });
   });
+
+  it('opens the original, under its own language, when the language has no text', () => {
+    const card = {
+      work_id: 2413,
+      title: 'Madame Bovary',
+      kind: 'original',
+      lang: 'en',
+      url: 'original-url',
+      cover: '',
+      identifier: '2413',
+    } as const;
+    expect(resolveReadNow(work({ best: null }), 2413, 'cy', '', card)).toEqual({
+      work_id: 2413,
+      lang: 'en',
+      url: 'original-url',
+      kind: 'original',
+    });
+    // A copy already on the device still wins.
+    expect(resolveReadNow(work({ best: null }), 2413, 'cy', 'text-url', card).url).toBe('text-url');
+  });
 });
