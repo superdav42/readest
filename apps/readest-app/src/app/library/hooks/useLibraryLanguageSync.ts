@@ -13,6 +13,7 @@ import {
   fetchWork,
   getCatalogBase,
   getContentLanguage,
+  getWorkGroupsRevision,
   hasBookInLanguage,
   worksMissingLanguage,
 } from '@/services/gutenbergLibrary';
@@ -30,6 +31,7 @@ export const useLibraryLanguageSync = () => {
     const missing = worksMissingLanguage(library, lang);
     if (!missing.length) return;
     const appService = await envConfig.getAppService();
+    const groupsBefore = getWorkGroupsRevision();
     let added = 0;
     for (const workId of missing) {
       try {
@@ -45,9 +47,14 @@ export const useLibraryLanguageSync = () => {
         console.warn('Library edition fetch failed', workId, error);
       }
     }
-    if (added) {
-      const current = useLibraryStore.getState().library;
+    const current = useLibraryStore.getState().library;
+    // The lookups can also teach the device that two books already on the shelf are one
+    // (a shelf that got its second copy before groups were remembered). Nothing is added
+    // then, but the shelf on screen was drawn from the old groups: redraw it.
+    if (added || getWorkGroupsRevision() !== groupsBefore) {
       useLibraryStore.getState().setLibrary([...current]);
+    }
+    if (added) {
       await appService.saveLibraryBooks(current);
       eventDispatcher.dispatch('toast', {
         message: _('Added {{count}} books in your language', { count: added }),

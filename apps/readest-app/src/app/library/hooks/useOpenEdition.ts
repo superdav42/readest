@@ -55,8 +55,6 @@ export const useOpenEdition = () => {
       const current = () => openAttempt.current === attempt;
       setOpening({ ...display, progress: 0 });
       try {
-        // Nothing to open is an error the reader must see, never a silent no-op.
-        if (!edition.url) throw new Error('edition has no address');
         // A read-along opens as its text-only edition (unless the listener asked to listen
         // or already has the narration here); the narration is offered in the reader.
         const target = options.keepNarration

@@ -124,6 +124,7 @@ export const rememberWorkGroup = (
     changed = true;
   }
   if (!changed) return;
+  workGroupsRevision++;
   try {
     globalThis.localStorage?.setItem(WORK_GROUPS_KEY, JSON.stringify(groups));
   } catch {
@@ -134,9 +135,15 @@ export const rememberWorkGroup = (
 /** The book an ebook belongs to: its group's primary when the catalog has named it, else itself. */
 export const getGroupWorkId = (workId: number): number => loadWorkGroups()[workId] ?? workId;
 
+// Counts the changes to the remembered groups. A shelf already on screen was drawn from the
+// groups known then; whoever learns new ones compares this before and after to redraw it.
+let workGroupsRevision = 0;
+export const getWorkGroupsRevision = (): number => workGroupsRevision;
+
 /** Forget the remembered groups (tests). */
 export const resetWorkGroups = (): void => {
   workGroups = null;
+  workGroupsRevision = 0;
 };
 
 /** Base URL of the catalog (featured catalog URL without its `/opds…` path). */
